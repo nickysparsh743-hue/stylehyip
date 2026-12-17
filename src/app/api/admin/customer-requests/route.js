@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin, logActivity, normalizeEmail } from '@/lib/services/customer-admin.service';
+import { createActivationInvitation, findAuthUserByEmail, resendActivationInvitation } from '@/lib/services/auth-invitation.service';
 
 export async function GET(request) {
     const auth = await requireAdmin();
@@ -45,29 +46,58 @@ export async function PATCH(request) {
     if (action !== 'approved') return NextResponse.json({ error: 'Invalid review action.' }, { status: 400 });
 
     const email = normalizeEmail(customerRequest.email);
-    const { data: authUsers } = await auth.admin.auth.admin.listUsers({ perPage: 1000 });
-    if ((authUsers?.users || []).some((item) => item.email?.toLowerCase() === email)) {
-        return NextResponse.json({ error: 'An account already exists for this applicant.' }, { status: 409 });
+    let existingAuth;
+    try {
+        existingAuth = await findAuthUserByEmail(auth.admin, email);
+    } catch (error) {
+        return NextResponse.json({ error: error.message || 'Unable to verify this email.' }, { status: 503 });
+    }
+    let existingProfile = null;
+    if (existingAuth) {
+        const { data: profile } = await auth.admin.from('profiles').select('account_status').eq('id', existingAuth.id).maybeSingle();
+        existingProfile = profile;
+        if (existingProfile?.account_status !== 'pending_verification') {
+            return NextResponse.json({ error: 'An active account already exists for this applicant.' }, { status: 409 });
+        }
     }
 
-    const redirectTo = `${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}/auth/signup`;
-    const { data: invited, error: inviteError } = await auth.admin.auth.admin.inviteUserByEmail(email, {
-        redirectTo,
-        data: { full_name: customerRequest.full_name, phone: customerRequest.phone, role: 'customer' },
-    });
-
-    if (inviteError) {
-        await auth.admin.from('customer_requests').update({ admin_note: `Approval attempted but invitation failed: ${inviteError.message}`, updated_at: new Date().toISOString() }).eq('id', id);
-        return NextResponse.json({ error: inviteError.message, retryable: true }, { status: 502 });
+    let invitation;
+    let invited;
+    try {
+        let result;
+        if (existingAuth) {
+            const { data: pendingInvitation, error: pendingInvitationError } = await auth.admin.from('customer_invitations')
+                .select('*').eq('email', email).eq('status', 'pending').order('created_at', { ascending: false }).limit(1).maybeSingle();
+            if (pendingInvitationError) throw pendingInvitationError;
+            result = pendingInvitation
+                ? await resendActivationInvitation(auth.admin, request, pendingInvitation)
+                : await createActivationInvitation(auth.admin, request, {
+                    email,
+                    fullName: customerRequest.full_name,
+                    phone: customerRequest.phone,
+                    role: 'customer',
+                    invitedBy: auth.user.id,
+                    existingUser: existingAuth,
+                });
+        } else {
+            result = await createActivationInvitation(auth.admin, request, {
+                email,
+                fullName: customerRequest.full_name,
+                phone: customerRequest.phone,
+                role: 'customer',
+                invitedBy: auth.user.id,
+            });
+        }
+        invitation = result.invitation;
+        invited = result.user;
+    } catch (error) {
+        await auth.admin.from('customer_requests').update({ admin_note: `Approval attempted but invitation failed: ${error.message}`, updated_at: new Date().toISOString() }).eq('id', id);
+        return NextResponse.json({ error: error.message || 'Unable to send activation invitation.', retryable: true }, { status: 502 });
     }
-
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { error: invitationError } = await auth.admin.from('customer_invitations').insert({ email, full_name: customerRequest.full_name, phone: customerRequest.phone, role: 'customer', invited_by: auth.user.id, expires_at: expiresAt });
-    if (invitationError) return NextResponse.json({ error: invitationError.message }, { status: 500 });
 
     const { error: updateError } = await auth.admin.from('customer_requests').update({ status: 'approved', reviewed_by: auth.user.id, reviewed_at: new Date().toISOString(), admin_note: payload.reason || null, updated_at: new Date().toISOString() }).eq('id', id);
     if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
 
-    await logActivity(auth.admin, { action: 'account_request_approved', details: { requestId: id, email, authUserId: invited?.user?.id || null } });
+    await logActivity(auth.admin, { action: 'account_request_approved', details: { requestId: id, email, authUserId: invited?.id || null, invitationId: invitation.id } });
     return NextResponse.json({ success: true });
 }

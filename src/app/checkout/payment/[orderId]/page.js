@@ -30,6 +30,19 @@ export default function PaymentPage() {
                 setOrder(data.order);
                 setItems(data.items);
                 setPayments(data.payments);
+                setPayerPhone((current) => current || data.order.phone || '');
+                if (data.order.payment_status === 'paid') {
+                    setStatus('success');
+                    const paidPayment = (data.payments || []).find((payment) => payment.status === 'successful' || payment.status === 'paid');
+                    setMpesaReceipt(paidPayment?.mpesa_receipt_number || '');
+                } else {
+                    const activePayment = (data.payments || []).find((payment) => payment.status === 'pending');
+                    if (activePayment) {
+                        setPaymentId(activePayment.id);
+                        setStatus('pending');
+                        setPayerPhone((current) => current || activePayment.payer_phone || activePayment.phone_number || data.order.phone || '');
+                    }
+                }
             } catch (loadError) {
                 if (active) setError(loadError.message);
             }
@@ -63,13 +76,13 @@ export default function PaymentPage() {
                     return;
                 }
                 if (Date.now() - startedAt > 180000) {
-                    setStatus('failed');
+                    setError('Payment is still pending. Please keep this page open or check back shortly.');
                     return;
                 }
                 timer = setTimeout(poll, 4000);
             } catch {
                 if (Date.now() - startedAt > 180000) {
-                    setStatus('failed');
+                    setError('Payment is still pending. Please keep this page open or check back shortly.');
                 } else {
                     timer = setTimeout(poll, 4000);
                 }

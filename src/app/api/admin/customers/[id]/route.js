@@ -11,10 +11,11 @@ export async function GET(_request, { params }) {
     if (!profile) return NextResponse.json({ error: 'Customer not found.' }, { status: 404 });
 
     const { data: authUser } = await auth.admin.auth.admin.getUserById(id);
-    const [{ data: addresses }, { data: orders }, { data: customerRow }] = await Promise.all([
+    const [{ data: addresses }, { data: orders }, { data: invitation }, { data: approvedRequest }] = await Promise.all([
         auth.admin.from('addresses').select('*').eq('user_id', id).order('created_at', { ascending: false }),
         auth.admin.from('orders').select('*').eq('user_id', id).order('created_at', { ascending: false }).limit(20),
-        auth.admin.from('customers').select('*').limit(1),
+        auth.admin.from('customer_invitations').select('id,status,expires_at,created_at,accepted_at').eq('email', authUser?.user?.email || '').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+        auth.admin.from('customer_requests').select('id').eq('email', authUser?.user?.email || '').eq('status', 'approved').limit(1).maybeSingle(),
     ]);
 
     const orderList = orders || [];
@@ -28,7 +29,18 @@ export async function GET(_request, { params }) {
     };
 
     return NextResponse.json({
-        customer: { ...profile, email: authUser?.user?.email || '', last_login_at: authUser?.user?.last_sign_in_at || profile.last_login_at },
+        customer: {
+            ...profile,
+            email: authUser?.user?.email || '',
+            email_verified: Boolean(authUser?.user?.email_confirmed_at),
+            email_confirmed_at: authUser?.user?.email_confirmed_at || null,
+            invitation_status: invitation?.status || null,
+            approval_status: approvedRequest || invitation ? 'approved' : 'pending',
+            invitation_expires_at: invitation?.expires_at || null,
+            invitation_sent_at: invitation?.created_at || null,
+            password_set: profile.account_status === 'active' && profile.is_active !== false && invitation?.status !== 'pending',
+            last_login_at: authUser?.user?.last_sign_in_at || profile.last_login_at,
+        },
         addresses: addresses || [],
         stats,
         recentOrders: orderList,

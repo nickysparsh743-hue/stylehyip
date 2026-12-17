@@ -79,7 +79,7 @@ export async function GET(request) {
                     || null,
                 email: authUser?.email || null,
                 phone: profile?.phone || authUser?.phone || null,
-                role: profile?.role || authUser?.user_metadata?.role || null,
+                role: profile?.role || null,
                 account_status: profile?.account_status || null,
                 deleted: Boolean(profile?.deleted_at) || !authUser,
             };

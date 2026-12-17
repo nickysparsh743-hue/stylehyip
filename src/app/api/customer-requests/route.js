@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { normalizeEmail, validateEmail } from '@/lib/services/customer-admin.service';
+import { findAuthUserByEmail } from '@/lib/services/auth-invitation.service';
 import { notifyAllAdministrators } from '@/lib/services/notification.service';
 
 export async function POST(request) {
@@ -12,23 +13,24 @@ export async function POST(request) {
     const phone = String(payload.phone || '').trim();
     const message = String(payload.message || '').trim();
 
-    if (fullName.length < 2 || !validateEmail(email)) {
-        return NextResponse.json({ error: 'Full name and a valid email address are required.' }, { status: 400 });
+    if (fullName.length < 2 || fullName.length > 120 || !validateEmail(email) || email.length > 254 || phone.length > 40 || message.length > 1000) {
+        return NextResponse.json({ error: 'Enter a valid name, email, phone number, and message.' }, { status: 400 });
     }
 
     const admin = createSupabaseAdminClient();
-    const [{ data: authUsers }, { data: pending }, { data: existingProfile }] = await Promise.all([
-        admin.auth.admin.listUsers({ perPage: 1000 }),
-        admin.from('customer_requests').select('id').eq('email', email).eq('status', 'pending').maybeSingle(),
-        admin.from('profiles').select('id').limit(1),
-    ]);
+    let existingAuth;
+    let pending;
+    try {
+        [existingAuth, { data: pending }] = await Promise.all([
+            findAuthUserByEmail(admin, email),
+            admin.from('customer_requests').select('id').eq('email', email).eq('status', 'pending').maybeSingle(),
+        ]);
+    } catch {
+        return NextResponse.json({ error: 'Unable to submit your request right now. Please try again later.' }, { status: 503 });
+    }
 
-    if ((authUsers?.users || []).some((item) => item.email?.toLowerCase() === email)) {
-        return NextResponse.json({ error: 'An account already exists for this email address.' }, { status: 409 });
-    }
-    if (pending) {
-        return NextResponse.json({ error: 'A pending account request already exists for this email address.' }, { status: 409 });
-    }
+    // Keep duplicate and existing-account submissions indistinguishable to reduce email enumeration.
+    if (existingAuth || pending) return NextResponse.json({ success: true });
 
     const { data, error } = await admin
         .from('customer_requests')

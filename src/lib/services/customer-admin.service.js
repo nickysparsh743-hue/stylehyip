@@ -8,7 +8,7 @@ export async function requireAdmin() {
 
     const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
     if (profile?.role?.trim()?.toLowerCase() !== 'admin') return { error: 'Forbidden', status: 403 };
-    if (profile.account_status && profile.account_status !== 'active') return { error: 'Administrator account is restricted', status: 403 };
+    if (profile.account_status !== 'active' || profile.is_active === false || profile.deleted_at) return { error: 'Administrator account is restricted', status: 403 };
     return { supabase, admin: createSupabaseAdminClient(), user, profile };
 }
 

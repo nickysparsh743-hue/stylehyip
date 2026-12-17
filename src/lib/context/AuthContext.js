@@ -19,7 +19,7 @@ export function AuthProvider({ children }) {
     const [role, setRole] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    const loadProfile = useCallback(async (userId, metadataRole) => {
+    const loadProfile = useCallback(async (userId) => {
         if (!userId) {
             setProfile(null);
             setRole(null);
@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
         }
 
         const nextProfile = data || null;
-        const nextRole = normalizeRole(nextProfile?.role) || normalizeRole(metadataRole);
+        const nextRole = normalizeRole(nextProfile?.role);
         setProfile(nextProfile);
         setRole(nextRole);
         return nextProfile;
@@ -45,29 +45,48 @@ export function AuthProvider({ children }) {
         let subscription;
 
         async function loadSession() {
-            const {
-                data: { session },
-            } = await supabase.auth.getSession();
-            const currentUser = session?.user ?? null;
-            setUser(currentUser);
-            if (currentUser) {
-                await loadProfile(currentUser.id, currentUser.user_metadata?.role);
-            } else {
-                setProfile(null);
-                setRole(null);
-            }
-            setLoading(false);
+            try {
+                const {
+                    data: { session },
+                    error,
+                } = await supabase.auth.getSession();
 
-            subscription = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
-                const nextUser = nextSession?.user ?? null;
-                setUser(nextUser);
-                if (nextUser) {
-                    await loadProfile(nextUser.id, nextUser.user_metadata?.role);
+                if (error) {
+                    throw error;
+                }
+
+                const currentUser = session?.user ?? null;
+                setUser(currentUser);
+                if (currentUser) {
+                    await loadProfile(currentUser.id);
                 } else {
                     setProfile(null);
                     setRole(null);
                 }
-            });
+
+                subscription = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+                    const nextUser = nextSession?.user ?? null;
+                    setUser(nextUser);
+                    if (nextUser) {
+                        await loadProfile(nextUser.id);
+                    } else {
+                        setProfile(null);
+                        setRole(null);
+                    }
+                });
+            } catch (error) {
+                console.error('Unable to restore the Supabase session', error);
+                setUser(null);
+                setProfile(null);
+                setRole(null);
+                try {
+                    await supabase.auth.signOut();
+                } catch {
+                    // The local auth state is already cleared even if Supabase cleanup fails.
+                }
+            } finally {
+                setLoading(false);
+            }
         }
 
         loadSession();
@@ -90,13 +109,21 @@ export function AuthProvider({ children }) {
         }
 
         setUser(data.user);
-        const nextProfile = await loadProfile(data.user.id, data.user.user_metadata?.role);
-        if (nextProfile?.account_status === 'blocked' || nextProfile?.account_status === 'banned') {
+        const nextProfile = await loadProfile(data.user.id);
+        const expiredBlock = nextProfile?.account_status === 'blocked'
+            && nextProfile.account_status_until
+            && new Date(nextProfile.account_status_until).getTime() <= Date.now();
+        if (!nextProfile || nextProfile.is_active === false || (nextProfile.account_status !== 'active' && !expiredBlock)) {
             await supabase.auth.signOut();
             setUser(null);
             setProfile(null);
             setRole(null);
-            return { data, error: new Error(nextProfile.account_status === 'banned' ? 'This account has been banned.' : 'This account is currently blocked.'), profile: nextProfile };
+            const message = nextProfile?.account_status === 'banned'
+                ? 'This account has been banned.'
+                : nextProfile?.account_status === 'blocked'
+                    ? 'This account is currently blocked.'
+                    : 'This account is not active yet. Complete account activation or contact the store team.';
+            return { data, error: new Error(message), profile: nextProfile };
         }
         return { data, error, profile: nextProfile };
     }, [loadProfile, supabase]);

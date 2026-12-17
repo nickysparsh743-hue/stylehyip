@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export default function AdministratorsPage() {
@@ -8,14 +8,17 @@ export default function AdministratorsPage() {
     const [admins, setAdmins] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    async function load() {
+    const load = useCallback(async () => {
         setLoading(true);
         const response = await fetch('/api/admin/users?role=admin', { cache: 'no-store' });
         const data = await response.json();
         if (response.ok) setAdmins(data.users || []); else push(data.error || 'Unable to load administrators.', 'error');
         setLoading(false);
-    }
-    useEffect(() => { load(); }, []);
+    }, [push]);
+    useEffect(() => {
+        const timer = window.setTimeout(() => { void load(); }, 0);
+        return () => window.clearTimeout(timer);
+    }, [load]);
 
     async function changeRole(user) {
         const reason = window.prompt('Reason for removing administrator access');

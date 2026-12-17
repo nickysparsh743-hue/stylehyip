@@ -7,7 +7,14 @@ import { useAuth } from '@/lib/context/AuthContext';
 export default function CustomerOrders() {
     const { user, loading } = useAuth();
     const [orders, setOrders] = useState([]); const [busy, setBusy] = useState(true); const [search, setSearch] = useState(''); const [status, setStatus] = useState(''); const [date, setDate] = useState('');
-    useEffect(() => { if (loading) return; if (!user) { setBusy(false); return; } fetch('/api/orders', { cache: 'no-store' }).then(r => r.json()).then(d => setOrders(d.orders || [])).finally(() => setBusy(false)); }, [loading, user]);
+    useEffect(() => {
+        if (loading) return undefined;
+        const timer = window.setTimeout(() => {
+            if (!user) { setBusy(false); return; }
+            fetch('/api/orders', { cache: 'no-store' }).then((response) => response.json()).then((data) => setOrders(data.orders || [])).finally(() => setBusy(false));
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [loading, user]);
     const filtered = useMemo(() => orders.filter((order) => { const matchesSearch = !search || String(order.order_reference || order.id).toLowerCase().includes(search.toLowerCase()); const matchesStatus = !status || (status === 'awaiting_payment' ? ['unpaid', 'pending', 'failed'].includes(order.payment_status) : order.status === status); const matchesDate = !date || new Date(order.created_at).toISOString().slice(0, 10) >= date; return matchesSearch && matchesStatus && matchesDate; }), [orders, search, status, date]);
     const stats = { total: orders.length, pending: orders.filter(o => ['pending', 'pending_payment'].includes(o.status)).length, awaiting: orders.filter(o => ['unpaid', 'pending', 'failed'].includes(o.payment_status)).length, processing: orders.filter(o => o.status === 'processing').length, shipped: orders.filter(o => o.status === 'shipped').length, delivered: orders.filter(o => o.status === 'delivered').length, cancelled: orders.filter(o => o.status === 'cancelled').length };
 

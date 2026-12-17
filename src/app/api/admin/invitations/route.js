@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin, logActivity, normalizeEmail } from '@/lib/services/customer-admin.service';
+import { resendActivationInvitation } from '@/lib/services/auth-invitation.service';
 
 export async function GET(request) {
     const auth = await requireAdmin();
@@ -32,16 +33,14 @@ export async function PATCH(request) {
     }
 
     if (action === 'resend') {
-        const redirectTo = `${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}/auth/signup`;
-        const { error } = await auth.admin.auth.admin.inviteUserByEmail(normalizeEmail(invitation.email), {
-            redirectTo,
-            data: { full_name: invitation.full_name, phone: invitation.phone, role: invitation.role },
-        });
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-        await auth.admin.from('customer_invitations').update({ status: 'pending', expires_at: expiresAt, updated_at: new Date().toISOString() }).eq('id', id);
-        await logActivity(auth.admin, { action: 'invitation_resent', details: { invitationId: id, email: invitation.email } });
-        return NextResponse.json({ success: true });
+        if (invitation.status !== 'pending') return NextResponse.json({ error: 'Only pending invitations can be resent.' }, { status: 409 });
+        try {
+            const result = await resendActivationInvitation(auth.admin, request, invitation);
+            await logActivity(auth.admin, { userId: result.user?.id || null, action: 'invitation_resent', details: { previousInvitationId: id, invitationId: result.invitation.id, email: normalizeEmail(invitation.email) } });
+            return NextResponse.json({ success: true });
+        } catch (error) {
+            return NextResponse.json({ error: error.message || 'Unable to resend the invitation.' }, { status: 502 });
+        }
     }
 
     return NextResponse.json({ error: 'Invalid invitation action.' }, { status: 400 });

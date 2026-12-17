@@ -125,8 +125,9 @@ In Supabase:
 
 1. Open **Authentication > Providers**.
 2. Enable Email/Password authentication.
-3. Configure email confirmation according to the desired invitation and password workflow.
-4. Configure SMTP for production invitations and password-reset emails.
+3. Disable public self-service signup unless explicitly required; customer onboarding starts with an account request and administrator approval.
+4. Configure email confirmation according to the invitation and password workflow.
+5. Configure verified custom SMTP for production invitations, recovery links, and password-change notifications.
 
 ### URL Configuration
 
@@ -136,33 +137,28 @@ Open **Authentication > URL Configuration** and configure:
 - **Redirect URLs**: add every environment:
 
 ```text
-http://localhost:3000/auth/signup
-https://YOUR_PRODUCTION_DOMAIN/auth/signup
-https://YOUR_PRODUCTION_DOMAIN/auth/login
-https://YOUR_PRODUCTION_DOMAIN/auth/reset
+http://localhost:3000/auth/confirm
+https://YOUR_PRODUCTION_DOMAIN/auth/confirm
 ```
 
-Invitation redirects are built from `NEXT_PUBLIC_SITE_URL` and point to `/auth/signup`.
+Auth email links are verified at `/auth/confirm`; password setup and recovery continue at `/update-password`. The app uses `NEXT_PUBLIC_SITE_URL` to build trusted redirects.
 
 ### Email Templates
 
-Production deployments should configure custom Supabase Auth templates for:
+Use the branded templates in `supabase/email-templates/` for:
 
 - Invite user
-- Confirmation
 - Password recovery
-- Email change
+- Password changed notification, where supported by the Supabase dashboard
 
-Do not place invitation tokens or service-role keys in application logs.
+The invite/recovery templates must retain their `/auth/confirm` token-hash links and query parameters. Do not place invitation tokens or service-role keys in application logs.
 
 ### Auth Trigger
 
-Migration `005_customer_management.sql` creates:
+Migration `005_customer_management.sql` introduces the customer profile trigger, and migration `009_secure_customer_activation.sql` hardens it and removes automatic invitation acceptance. Apply both migrations in order. The active database functions/triggers are:
 
 - `public.handle_new_auth_user()`
 - `on_auth_user_created`
-- `public.mark_customer_invitation_accepted()`
-- `on_auth_user_accept_invitation`
 
 These keep `auth.users` and `public.profiles` synchronized after invitations or authentication creation.
 
@@ -436,9 +432,8 @@ The following areas should be manually verified after configuration:
 
 Known implementation placeholders:
 
-- `src/app/auth/reset/page.js` is currently UI-only and does not yet perform a Supabase password-reset request.
 - `src/app/api/auth/[...nextauth]/route.js` is a placeholder and is not the active Supabase authentication implementation.
-- Custom approval, decline, account, cancellation, and refund email templates require external email/SMTP integration if implemented beyond Supabase Auth and database notifications.
+- Password recovery and invitation emails require verified Supabase SMTP configuration. See `PASSWORD_MANAGEMENT_SETUP.md`.
 
 ## 15. Useful Verification Queries
 

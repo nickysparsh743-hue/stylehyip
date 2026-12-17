@@ -193,8 +193,21 @@ export default function AdminProductsPage() {
             <div className="mt-8 rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
                 <h2 className="text-xl font-semibold text-stone-900">{editingProductId ? 'Edit product' : 'Create product'}</h2>
                 <form onSubmit={onSubmit} className="mt-6 grid gap-4 md:grid-cols-2" ref={editFormRef}>
-                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Product name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
-                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Slug" value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} required />
+                    <input
+                        className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                        placeholder="Product name"
+                        value={form.name}
+                        onChange={(event) => {
+                            const name = event.target.value;
+                            setForm((prev) => {
+                                if (editingProductId) return { ...prev, name };
+                                const slug = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                                return { ...prev, name, slug };
+                            });
+                        }}
+                        required
+                    />
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Slug (optional — generated from name)" value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Price" type="number" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Stock" type="number" value={form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="SKU (optional)" value={form.sku} onChange={(event) => setForm({ ...form, sku: event.target.value })} />

@@ -15,11 +15,20 @@ export async function POST(request) {
         if (!name || !phone || !address) {
             return NextResponse.json({ error: 'Please complete the required checkout fields.' }, { status: 400 });
         }
-        if (!items.length) {
-            return NextResponse.json({ error: 'Your cart is empty.' }, { status: 400 });
+        if (name.length > 100 || phone.length > 30 || address.length > 500 || notes.length > 1000) {
+            return NextResponse.json({ error: 'One or more checkout fields are too long.' }, { status: 400 });
+        }
+        if (!items.length || items.length > 100) {
+            return NextResponse.json({ error: 'Your cart is invalid.' }, { status: 400 });
         }
 
-        const normalizedPhone = normalizeKenyanPhoneNumber(phone);
+        let normalizedPhone;
+        try {
+            normalizedPhone = normalizeKenyanPhoneNumber(phone);
+        } catch (phoneError) {
+            return NextResponse.json({ error: phoneError.message }, { status: 400 });
+        }
+
         const supabase = await createSupabaseServerClient();
         const { data: { user } } = await supabase.auth.getUser();
 

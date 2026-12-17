@@ -1,15 +1,6 @@
 import { createSupabaseAdminClient } from '../supabase/admin';
 import { createSupabaseServerClient } from '../supabase/server';
 
-export function normalizeSlug(value) {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[_\s]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
 export async function getCategories({ limit = null } = {}) {
   const supabase = createSupabaseAdminClient();
   let query = supabase.from('categories').select('*').order('created_at', { ascending: false });
@@ -24,31 +15,18 @@ export async function getCategories({ limit = null } = {}) {
     throw error;
   }
 
-  return (data || []).map((category) => ({
-    ...category,
-    slug: normalizeSlug(category.slug),
-    name: String(category.name ?? '').trim(),
-    description: String(category.description ?? '').trim(),
-  }));
+  return data || [];
 }
 
 export async function getCategoryBySlug(slug) {
   const supabase = createSupabaseAdminClient();
-  const requestedSlug = normalizeSlug(slug);
-
-  const { data, error } = await supabase.from('categories').select('*').order('created_at', { ascending: false });
+  const { data, error } = await supabase.from('categories').select('*').eq('slug', slug).maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  const category = (data || []).find((item) => normalizeSlug(item.slug) === requestedSlug) || null;
-  return category ? {
-    ...category,
-    slug: normalizeSlug(category.slug),
-    name: String(category.name ?? '').trim(),
-    description: String(category.description ?? '').trim(),
-  } : null;
+  return data || null;
 }
 
 export async function createCategory(payload = {}) {

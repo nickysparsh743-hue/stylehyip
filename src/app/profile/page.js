@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useAuth } from '@/lib/context/AuthContext';
+import ChangePasswordCard from '@/components/auth/ChangePasswordCard';
 
 const recentOrdersPlaceholder = [];
 
@@ -151,7 +152,7 @@ export default function ProfilePage() {
     const { user, profile, loading, supabase, refreshProfile } = useAuth();
     const [orders, setOrders] = useState([]);
     const [loadingOrders, setLoadingOrders] = useState(true);
-    const accountRole = profile?.role || user?.user_metadata?.role || 'customer';
+    const accountRole = profile?.role || 'customer';
     const displayName = useMemo(() => {
         return profile?.full_name || user?.user_metadata?.full_name || user?.email || 'Your profile';
     }, [profile, user]);
@@ -213,6 +214,7 @@ export default function ProfilePage() {
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-16 sm:px-6 lg:grid-cols-[1fr_0.7fr] lg:px-8">
             <div className="space-y-6">
                 <ProfileEditor key={profileKey} user={user} profile={profile} supabase={supabase} refreshProfile={refreshProfile} />
+                <ChangePasswordCard />
             </div>
 
             <div className="space-y-6">

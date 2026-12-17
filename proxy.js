@@ -1,26 +1,68 @@
+import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
-import { createMiddlewareSupabaseClient } from '@supabase/auth-helpers-nextjs';
 
 export const config = {
-    matcher: ['/admin/:path*', '/profile', '/orders'],
+    matcher: ['/admin/:path*', '/profile/:path*', '/orders/:path*', '/api/admin/:path*'],
 };
 
-export async function middleware(request) {
-    const response = NextResponse.next();
-    const supabase = createMiddlewareSupabaseClient({ req: request, res: response });
-    const {
-        data: { session },
-    } = await supabase.auth.getSession();
+export async function proxy(request) {
+    const pathname = request.nextUrl.pathname;
+    const response = NextResponse.next({ request: { headers: request.headers } });
+    const supabase = createServerClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        {
+            cookies: {
+                getAll() {
+                    return request.cookies.getAll();
+                },
+                setAll(cookiesToSet) {
+                    cookiesToSet.forEach(({ name, value, options }) => {
+                        request.cookies.set(name, value);
+                        response.cookies.set(name, value, options);
+                    });
+                },
+            },
+        }
+    );
 
-    const isAdminRoute = request.nextUrl.pathname.startsWith('/admin');
-    const isAuthRoute = request.nextUrl.pathname.startsWith('/auth');
+    const { data: { user }, error } = await supabase.auth.getUser();
+    const isAdminRoute = pathname.startsWith('/admin') || pathname.startsWith('/api/admin');
+    const isProtectedRoute = pathname === '/profile' || pathname.startsWith('/orders') || isAdminRoute;
 
-    if (isAdminRoute && (!session || !session.user)) {
-        return NextResponse.redirect(new URL('/auth/login', request.url));
+    const respond = (destination, status = 307) => {
+        const result = NextResponse.redirect(new URL(destination, request.url), status);
+        response.cookies.getAll().forEach((cookie) => result.cookies.set(cookie));
+        return result;
+    };
+
+    if (isProtectedRoute && (error || !user)) {
+        if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const loginUrl = new URL('/auth/login', request.url);
+        loginUrl.searchParams.set('next', pathname);
+        return respond(`${loginUrl.pathname}${loginUrl.search}`);
     }
 
-    if (!isAuthRoute && request.nextUrl.pathname.startsWith('/profile') && !session) {
-        return NextResponse.redirect(new URL('/auth/login', request.url));
+    if (isProtectedRoute && user) {
+        const { data: profile } = await supabase.from('profiles')
+            .select('role,account_status,account_status_until,is_active,deleted_at')
+            .eq('id', user.id)
+            .maybeSingle();
+        const status = profile?.account_status;
+        const expiredBlock = status === 'blocked' && profile?.account_status_until
+            && new Date(profile.account_status_until).getTime() <= Date.now();
+        const restricted = !profile || profile.deleted_at || profile.is_active === false
+            || (!expiredBlock && ['blocked', 'banned', 'pending_verification'].includes(status));
+
+        if (restricted) {
+            if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Account access is restricted.' }, { status: 403 });
+            return respond('/auth/login?restricted=1');
+        }
+
+        if (isAdminRoute && (profile.role || '').trim().toLowerCase() !== 'admin') {
+            if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            return new NextResponse('Forbidden', { status: 403 });
+        }
     }
 
     return response;

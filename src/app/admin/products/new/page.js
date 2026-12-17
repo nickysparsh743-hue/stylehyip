@@ -78,8 +78,18 @@ export default function NewProductPage() {
                 <h1 className="mt-2 text-3xl font-semibold text-stone-900">Add product</h1>
                 <p className="mt-3 text-stone-600">Create a product with a category from the database.</p>
                 <form onSubmit={onSubmit} className="mt-8 space-y-4">
-                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Product name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
-                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Slug" value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} required />
+                    <input
+                        className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                        placeholder="Product name"
+                        value={form.name}
+                        onChange={(event) => {
+                            const name = event.target.value;
+                            const slug = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                            setForm((prev) => ({ ...prev, name, slug }));
+                        }}
+                        required
+                    />
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Slug (optional — generated from name)" value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Price" type="number" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Stock" type="number" value={form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Low-stock threshold" type="number" min="0" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: event.target.value })} required />

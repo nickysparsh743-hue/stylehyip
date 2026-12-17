@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export default function InvitationsPage() {
@@ -9,17 +9,25 @@ export default function InvitationsPage() {
     const [status, setStatus] = useState('');
     const [loading, setLoading] = useState(true);
 
-    async function load() {
+    const load = useCallback(async () => {
         setLoading(true);
         try {
             const params = status ? `?status=${status}` : '';
             const response = await fetch(`/api/admin/invitations${params}`, { cache: 'no-store' });
             const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Unable to load invitations.'); setInvitations(data.invitations || []);
         } catch (error) { push(error.message, 'error'); } finally { setLoading(false); }
-    }
-    useEffect(() => { load(); }, [status]);
+    }, [status, push]);
+    useEffect(() => {
+        const timer = window.setTimeout(() => { void load(); }, 0);
+        return () => window.clearTimeout(timer);
+    }, [load]);
 
-    async function action(id, action) {
+    async function action(id, actionName) {
+        const promptText = actionName === 'resend'
+            ? 'Resend this activation invitation? The previous link will stop working.'
+            : 'Cancel this activation invitation? The existing link will no longer work.';
+        if (!window.confirm(promptText)) return;
+
         const response = await fetch('/api/admin/invitations', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action }) });
         const data = await response.json(); if (!response.ok) { push(data.error || 'Unable to update invitation.', 'error'); return; }
         push(action === 'resend' ? 'Invitation resent.' : 'Invitation cancelled.', 'success'); await load();

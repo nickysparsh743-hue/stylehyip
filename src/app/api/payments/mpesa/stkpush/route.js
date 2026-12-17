@@ -9,7 +9,12 @@ export async function POST(request) {
     try {
         const payload = await request.json();
         const orderId = String(payload.orderId || '').trim();
-        const payerPhone = normalizeKenyanPhoneNumber(String(payload.payerPhone || '').trim());
+        let payerPhone;
+        try {
+            payerPhone = normalizeKenyanPhoneNumber(String(payload.payerPhone || '').trim());
+        } catch (phoneError) {
+            return NextResponse.json({ error: phoneError.message }, { status: 400 });
+        }
         const order = await getAccessibleOrder({ request, orderId });
 
         if (!order) {
@@ -26,6 +31,27 @@ export async function POST(request) {
         const amount = Number(order.total);
         if (!Number.isFinite(amount) || amount <= 0) {
             return NextResponse.json({ error: 'The order amount is invalid.' }, { status: 400 });
+        }
+
+        const { data: existingPending, error: pendingError } = await supabase
+            .from('payments')
+            .select('*')
+            .eq('order_id', order.id)
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (pendingError) throw pendingError;
+        if (existingPending) {
+            return NextResponse.json({
+                success: true,
+                duplicate: true,
+                paymentId: existingPending.id,
+                status: 'pending',
+                checkoutRequestId: existingPending.checkout_request_id,
+                message: 'A payment request is already pending for this order.',
+            });
         }
 
         const reference = `MPESA-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -52,7 +78,16 @@ export async function POST(request) {
         }).eq('id', order.id);
 
         const { error: reserveError } = await supabase.rpc('reserve_order_stock', { p_order_id: order.id });
-        if (reserveError) return NextResponse.json({ error: reserveError.message || 'Insufficient stock for this order.' }, { status: 409 });
+        if (reserveError) {
+            await supabase.from('payments').update({
+                status: 'failed',
+                result_code: 'STOCK_RESERVATION_FAILED',
+                result_description: reserveError.message || 'Insufficient stock for this order.',
+                updated_at: new Date().toISOString(),
+            }).eq('id', attempt.id);
+            await supabase.from('orders').update({ payment_status: 'failed', updated_at: new Date().toISOString() }).eq('id', order.id);
+            return NextResponse.json({ error: reserveError.message || 'Insufficient stock for this order.' }, { status: 409 });
+        }
 
         let paymentResult;
         try {
