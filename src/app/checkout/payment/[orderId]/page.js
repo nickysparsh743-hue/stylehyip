@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { formatCurrency } from '@/lib/store-data';
+import { trackEcommerceEvent } from '@/lib/analytics';
 
 export default function PaymentPage() {
     const { orderId } = useParams();
@@ -16,6 +17,18 @@ export default function PaymentPage() {
     const [status, setStatus] = useState('idle');
     const [mpesaReceipt, setMpesaReceipt] = useState('');
     const [error, setError] = useState('');
+    const purchaseTracked = useRef(false);
+
+    useEffect(() => {
+        if (status !== 'success' || !order || purchaseTracked.current) return;
+        purchaseTracked.current = true;
+        trackEcommerceEvent('purchase', {
+            transaction_id: order.order_reference || order.id,
+            currency: 'KES',
+            value: Number(order.total || 0),
+            items: items.map((item) => ({ item_id: item.product_id, item_name: item.product_name || 'Item', price: Number(item.unit_price || 0), quantity: Number(item.quantity || 1) })),
+        });
+    }, [status, order, items]);
 
     useEffect(() => {
         if (!orderId) return;

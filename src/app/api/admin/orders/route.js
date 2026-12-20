@@ -1,15 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { requireAdmin } from '@/lib/services/customer-admin.service';
 
 export async function GET(request) {
-    const supabase = await createSupabaseServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
-    if (profile?.role?.trim()?.toLowerCase() !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const auth = await requireAdmin();
+    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-    const admin = createSupabaseAdminClient();
+    const admin = auth.admin;
     const { data: orders, error } = await admin
         .from('orders')
         .select(`*,order_items(id,product_name,quantity,unit_price,subtotal,product:products(id,name,slug,image_url)),payments(id,payment_method,payer_phone,phone_number,amount,status,reference,mpesa_receipt_number,checkout_request_id,merchant_request_id,transaction_date,result_code,result_description,created_at,updated_at),activity:order_activity(id,event_type,description,actor_type,actor_id,reference,details,created_at,is_customer_visible)`)
@@ -24,7 +20,8 @@ export async function GET(request) {
     const from = url.searchParams.get('from') || '';
     const to = url.searchParams.get('to') || '';
 
-    const { data: authUsers } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    const { data: authUsers, error: authUsersError } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    if (authUsersError) return NextResponse.json({ error: 'Unable to load customer accounts.' }, { status: 503 });
     const emailMap = new Map((authUsers?.users || []).map((item) => [item.id, item.email || '']));
 
     let filtered = (orders || []).map((order) => ({ ...order, customer_email: emailMap.get(order.user_id) || '' }));
@@ -53,18 +50,14 @@ export async function GET(request) {
 }
 
 export async function PATCH(request) {
-    const supabase = await createSupabaseServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
-    if (profile?.role?.trim()?.toLowerCase() !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const auth = await requireAdmin();
+    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const { user, admin } = auth;
 
     const payload = await request.json();
     const orderId = String(payload.orderId || '').trim();
     const action = String(payload.action || 'status').trim();
     if (!orderId) return NextResponse.json({ error: 'Order ID is required.' }, { status: 400 });
-
-    const admin = createSupabaseAdminClient();
 
     if (action === 'manual_payment') {
         const amount = Number(payload.amount);

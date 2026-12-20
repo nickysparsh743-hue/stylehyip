@@ -1,5 +1,10 @@
 import Link from 'next/link';
 import { getPublicSiteSettings } from '@/lib/services/site-settings.service';
+import { getStaticPageMetadata } from '@/lib/seo';
+
+export async function generateMetadata() {
+    return getStaticPageMetadata('/contact', 'Contact us', 'Contact Step Into Style for order support, delivery questions and product assistance in Kenya.');
+}
 
 export default async function ContactPage() {
     const settings = await getPublicSiteSettings();

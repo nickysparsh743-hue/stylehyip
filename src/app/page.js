@@ -5,6 +5,22 @@ import CategoryCard from '@/components/store/CategoryCard';
 import { getCategories } from '@/lib/services/category.service';
 import { getProducts } from '@/lib/services/product.service';
 import { getPublicSiteSettings } from '@/lib/services/site-settings.service';
+import { absoluteUrl, getSiteOrigin } from '@/lib/seo';
+
+export async function generateMetadata() {
+  const settings = await getPublicSiteSettings();
+  const origin = getSiteOrigin(settings);
+  const title = settings.seo.title || settings.general.storeName;
+  const description = settings.seo.description || settings.general.description;
+  const image = settings.seo.ogImage ? absoluteUrl(settings.seo.ogImage, origin) : undefined;
+  return {
+    title: { absolute: title }, description,
+    alternates: { canonical: origin },
+    openGraph: { type: 'website', title: settings.seo.ogTitle || title, description: settings.seo.ogDescription || description, url: origin, images: image ? [{ url: image, alt: settings.general.storeName }] : undefined },
+    twitter: { card: settings.seo.twitterCard || 'summary_large_image', title: settings.seo.ogTitle || title, description: settings.seo.ogDescription || description, images: image ? [image] : undefined },
+    robots: { index: settings.seo.robotsIndex !== false, follow: settings.seo.robotsFollow !== false },
+  };
+}
 
 const featureItems = [
   { icon: '💳', title: 'M-Pesa Accepted', text: 'Fast, secure payments across Kenya.' },
@@ -60,7 +76,7 @@ export default async function HomePage() {
           <div className="overflow-hidden rounded-[1.5rem] border border-stone-200 bg-stone-50 p-2 shadow-sm sm:rounded-[2rem] sm:p-4">
             <ResponsiveImage
               src={homepage.heroBackgroundImage || 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1200&q=80'}
-              alt="Fashion showcase"
+              alt={`${homepage.heroHeading} — fashion collection`}
               width={1200}
               height={900}
               priority
@@ -167,7 +183,7 @@ export default async function HomePage() {
             <div className="overflow-hidden rounded-[1.5rem]">
               <ResponsiveImage
                 src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=80"
-                alt="New arrivals"
+                alt={`New fashion arrivals from ${siteSettings.general.storeName}`}
                 width={1200}
                 height={800}
                 className="h-[260px] w-full rounded-[1.5rem] object-cover"
@@ -181,7 +197,7 @@ export default async function HomePage() {
         <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
           <ResponsiveImage
             src={homepage.promotionalBannerImage}
-            alt="Promotional banner"
+            alt={homepage.announcementText ? `Promotion: ${homepage.announcementText}` : `${homepage.heroHeading} promotional banner`}
             width={1600}
             height={500}
             className="h-32 w-full rounded-2xl object-cover sm:h-52"
