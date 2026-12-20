@@ -10,7 +10,7 @@ export async function GET(request) {
     const url = new URL(request.url);
     const filter = url.searchParams.get('filter') || 'all';
     const type = url.searchParams.get('type') || '';
-    const search = url.searchParams.get('search')?.trim().toLowerCase() || '';
+    const search = (url.searchParams.get('search') || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100).toLowerCase();
     const limit = Math.min(Number(url.searchParams.get('limit') || 20), 100);
     const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0);
 

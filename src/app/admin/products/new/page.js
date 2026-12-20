@@ -9,7 +9,7 @@ import { uploadProductImage } from '@/lib/supabase/storage';
 export default function NewProductPage() {
     const { push } = useToast();
     const [categories, setCategories] = useState([]);
-    const [form, setForm] = useState({ name: '', slug: '', description: '', price: '0', stock: '0', lowStockThreshold: '5', sku: '', category_id: '', image_url: '', is_featured: false });
+    const [form, setForm] = useState({ name: '', slug: '', description: '', price: '0', stock: '0', lowStockThreshold: '5', sku: '', category_id: '', image_url: '', seo_title: '', meta_description: '', focus_keyword: '', image_alt: '', canonical_url: '', og_image_url: '', is_featured: false });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isUploadingImage, setIsUploadingImage] = useState(false);
     const [imageError, setImageError] = useState(null);
@@ -89,7 +89,7 @@ export default function NewProductPage() {
                         }}
                         required
                     />
-                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Slug (optional — generated from name)" value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} />
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="SEO slug (generated from name)" value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Price" type="number" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Stock" type="number" value={form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required />
                     <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Low-stock threshold" type="number" min="0" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: event.target.value })} required />
@@ -123,6 +123,17 @@ export default function NewProductPage() {
                         ))}
                     </select>
                     <textarea className="min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Description" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+                    <details className="rounded-2xl border border-stone-200 p-4">
+                        <summary className="cursor-pointer font-semibold text-stone-800">Search and social preview settings</summary>
+                        <div className="mt-4 grid gap-4 md:grid-cols-2">
+                            <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="SEO title (defaults to product name)" maxLength={180} value={form.seo_title} onChange={(event) => setForm({ ...form, seo_title: event.target.value })} />
+                            <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Focus keyword" maxLength={200} value={form.focus_keyword} onChange={(event) => setForm({ ...form, focus_keyword: event.target.value })} />
+                            <textarea className="min-h-[100px] w-full rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder="Meta description (defaults to product description)" maxLength={320} value={form.meta_description} onChange={(event) => setForm({ ...form, meta_description: event.target.value })} />
+                            <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Product image ALT text" maxLength={300} value={form.image_alt} onChange={(event) => setForm({ ...form, image_alt: event.target.value })} />
+                            <input type="url" className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Canonical URL (optional)" value={form.canonical_url} onChange={(event) => setForm({ ...form, canonical_url: event.target.value })} />
+                            <input type="url" className="w-full rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder="Open Graph image URL (optional)" value={form.og_image_url} onChange={(event) => setForm({ ...form, og_image_url: event.target.value })} />
+                        </div>
+                    </details>
                     <label className="flex items-center gap-2 text-sm font-medium text-stone-700">
                         <input type="checkbox" checked={form.is_featured} onChange={(event) => setForm({ ...form, is_featured: event.target.checked })} />
                         Featured product

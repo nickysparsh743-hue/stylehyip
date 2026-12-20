@@ -87,6 +87,10 @@ Open Supabase SQL Editor and apply every migration exactly once, in numerical or
 6. `006_inventory_management.sql`
 7. `007_order_management.sql`
 8. `008_notification_system.sql`
+9. `009_secure_customer_activation.sql`
+10. `010_ecommerce_seo_fields.sql`
+11. `011_allow_product_deletion.sql`
+12. `012_fix_admin_rls_recursion.sql`
 
 For a fresh database, also review `src/lib/supabase/schema.sql` as a baseline. It may differ from the migrations where migrations add newer fields. The migrations are the authoritative implementation sequence for existing deployments.
 

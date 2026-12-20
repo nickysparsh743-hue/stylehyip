@@ -6,6 +6,13 @@ create table if not exists public.profiles (
   phone text,
   address text,
   role text not null default 'customer' check (role in ('admin', 'customer')),
+  account_status text not null default 'active',
+  account_status_reason text,
+  account_status_until timestamptz,
+  ban_reason text,
+  admin_note text,
+  last_login_at timestamptz,
+  deleted_at timestamptz,
   is_active boolean not null default true,
   invited_at timestamptz default now(),
   created_at timestamptz default now(),
@@ -17,6 +24,10 @@ create table if not exists public.categories (
   slug text unique not null,
   name text not null,
   description text,
+  seo_title text,
+  meta_description text,
+  focus_keyword text,
+  og_image_url text,
   background_image_url text,
   is_active boolean not null default true,
   created_at timestamptz default now()
@@ -29,6 +40,12 @@ create table if not exists public.products (
   slug text unique not null,
   name text not null,
   description text,
+  seo_title text,
+  meta_description text,
+  focus_keyword text,
+  image_alt text,
+  canonical_url text,
+  og_image_url text,
   price integer not null default 0,
   stock integer not null default 0,
   category_id uuid references public.categories(id) on delete set null,
@@ -146,20 +163,65 @@ alter table public.notifications enable row level security;
 alter table public.customers enable row level security;
 alter table public.site_settings enable row level security;
 
+create or replace function public.is_active_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = (select auth.uid())
+      and lower(trim(p.role)) = 'admin'
+      and p.account_status = 'active'
+      and p.is_active is distinct from false
+      and p.deleted_at is null
+  );
+$$;
+revoke all on function public.is_active_admin() from public, anon;
+grant execute on function public.is_active_admin() to authenticated;
+
 create policy "Users can read their own profile" on public.profiles for select using (auth.uid() = id);
 create policy "Users can update their own profile" on public.profiles for update using (auth.uid() = id);
-create policy "Admins can manage profiles" on public.profiles for all using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+create or replace function public.prevent_self_managed_profile_security_changes()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.uid() = old.id and coalesce(auth.role(), '') <> 'service_role' then
+    if new.role is distinct from old.role
+      or new.account_status is distinct from old.account_status
+      or new.account_status_reason is distinct from old.account_status_reason
+      or new.account_status_until is distinct from old.account_status_until
+      or new.ban_reason is distinct from old.ban_reason
+      or new.admin_note is distinct from old.admin_note
+      or new.last_login_at is distinct from old.last_login_at
+      or new.deleted_at is distinct from old.deleted_at
+      or new.invited_at is distinct from old.invited_at
+      or new.is_active is distinct from old.is_active then
+      raise exception 'Account security fields are managed by the store.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists prevent_self_managed_profile_security_changes on public.profiles;
+create trigger prevent_self_managed_profile_security_changes
+  before update on public.profiles
+  for each row execute function public.prevent_self_managed_profile_security_changes();
 create policy "Public can view active categories" on public.categories for select using (is_active = true);
-create policy "Admins can manage categories" on public.categories for all using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+create policy "Admins can manage categories" on public.categories for all to authenticated using (public.is_active_admin()) with check (public.is_active_admin());
 create policy "Public can view active products" on public.products for select using (is_active = true);
-create policy "Admins can manage products" on public.products for all using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
-create policy "Users can manage their own orders" on public.orders for all using (auth.uid() = user_id or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
-create policy "Users can manage their own order items" on public.order_items for all using (exists (select 1 from public.orders o where o.id = order_id and (o.user_id = auth.uid() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'))));
-create policy "Users can manage their own payments" on public.payments for all using (exists (select 1 from public.orders o where o.id = order_id and (o.user_id = auth.uid() or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'))));
+create policy "Admins can manage products" on public.products for all to authenticated using (public.is_active_admin()) with check (public.is_active_admin());
+create policy "Users can manage their own orders" on public.orders for all to authenticated using (auth.uid() = user_id or public.is_active_admin()) with check (auth.uid() = user_id or public.is_active_admin());
+create policy "Users can manage their own order items" on public.order_items for all to authenticated using (exists (select 1 from public.orders o where o.id = order_id and (o.user_id = auth.uid() or public.is_active_admin()))) with check (exists (select 1 from public.orders o where o.id = order_id and (o.user_id = auth.uid() or public.is_active_admin())));
+create policy "Users can manage their own payments" on public.payments for all to authenticated using (exists (select 1 from public.orders o where o.id = order_id and (o.user_id = auth.uid() or public.is_active_admin()))) with check (exists (select 1 from public.orders o where o.id = order_id and (o.user_id = auth.uid() or public.is_active_admin())));
 create policy "Users can read reviews" on public.reviews for select using (true);
 create policy "Users can create reviews" on public.reviews for insert with check (auth.uid() = user_id or user_id is null);
 create policy "Users can manage their own addresses" on public.addresses for all using (auth.uid() = user_id);
-create policy "Admins can manage inventory" on public.inventory for all using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+create policy "Admins can manage inventory" on public.inventory for all to authenticated using (public.is_active_admin()) with check (public.is_active_admin());
 create policy "Users can manage their own notifications" on public.notifications for all using (auth.uid() = user_id);
-create policy "Admins can manage customers" on public.customers for all using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
-create policy "Admins can manage site settings" on public.site_settings for all using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+create policy "Admins can manage customers" on public.customers for all to authenticated using (public.is_active_admin()) with check (public.is_active_admin());
+create policy "Admins can manage site settings" on public.site_settings for all to authenticated using (public.is_active_admin()) with check (public.is_active_admin());

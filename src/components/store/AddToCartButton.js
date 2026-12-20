@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
+import { trackEcommerceEvent } from '@/lib/analytics';
 
 export default function AddToCartButton({ product, label = 'Add to cart' }) {
     const { addToCart } = useCart();
@@ -11,10 +12,17 @@ export default function AddToCartButton({ product, label = 'Add to cart' }) {
         <div className="flex min-w-0 flex-wrap gap-1.5 sm:gap-3">
             <button
                 type="button"
-                onClick={() => addToCart(product)}
+                onClick={() => {
+                    addToCart(product);
+                    trackEcommerceEvent('add_to_cart', {
+                        currency: 'KES',
+                        value: Number(product.price || 0),
+                        items: [{ item_id: product.id, item_name: product.name, item_category: product.category_name || product.category, price: Number(product.price || 0), quantity: 1 }],
+                    });
+                }}
                 className={`min-w-0 flex-1 rounded-full px-2 py-2 text-[10px] font-semibold transition sm:flex-none sm:px-5 sm:py-3 sm:text-sm ${outOfStock
-                        ? 'cursor-not-allowed bg-gray-300 text-gray-500'
-                        : 'bg-stone-900 text-white hover:bg-stone-700'
+                    ? 'cursor-not-allowed bg-gray-300 text-gray-500'
+                    : 'bg-stone-900 text-white hover:bg-stone-700'
                     }`}
                 disabled={outOfStock}
             >

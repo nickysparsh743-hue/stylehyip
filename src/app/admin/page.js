@@ -10,6 +10,7 @@ const cards = [
     { title: 'Categories', href: '/admin/categories' },
     { title: 'Orders', href: '/admin/orders' },
     { title: 'Settings', href: '/admin/settings' },
+    { title: 'SEO Overview', href: '/admin/seo' },
     { title: 'Inventory', href: '/admin/inventory' },
 ];
 
