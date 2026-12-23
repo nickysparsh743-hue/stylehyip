@@ -1,0 +1,220 @@
+import { test, expect } from '@playwright/test';
+
+const publicRoutes = [
+    '/', '/products', '/shop', '/categories', '/about', '/contact', '/cart', '/checkout',
+    '/auth', '/auth/login', '/auth/signup', '/auth/reset', '/auth/confirm', '/forgot-password', '/update-password',
+    '/notifications',
+    '/search', '/legal/privacy', '/legal/terms', '/legal/returns', '/legal/shipping', '/legal/cancellation',
+];
+
+const adminRoutes = [
+    '/admin', '/admin/products', '/admin/products/new', '/admin/categories', '/admin/customers',
+    '/admin/users', '/admin/orders', '/admin/inventory',
+    '/admin/activity', '/admin/administrators', '/admin/invitations', '/admin/customer-requests',
+    '/admin/settings', '/admin/seo', '/admin/manual-payments',
+];
+
+for (const route of publicRoutes) {
+    test(`public route ${route} renders`, async ({ page }) => {
+        const pageErrors = [];
+        const consoleErrors = [];
+        const serverErrors = [];
+        page.on('pageerror', (error) => pageErrors.push(error.message));
+        page.on('console', (message) => {
+            if (message.type() === 'error') consoleErrors.push(message.text());
+        });
+        page.on('response', (response) => {
+            if (response.status() >= 500 && new URL(response.url()).origin === 'http://localhost:3000') {
+                serverErrors.push(`${response.status()} ${response.url()}`);
+            }
+        });
+        const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
+        expect(response, `No response for ${route}`).toBeTruthy();
+        expect(response.status(), `${route} returned HTTP ${response.status()}`).toBe(200);
+        await expect(page.locator('body')).toBeVisible();
+        expect(pageErrors, `Uncaught browser errors on ${route}`).toEqual([]);
+        expect(consoleErrors, `Browser console errors on ${route}`).toEqual([]);
+        expect(serverErrors, `Server errors on ${route}`).toEqual([]);
+        const brokenLocalImages = await page.locator('img').evaluateAll((images) => images.filter((image) => image.src.startsWith(window.location.origin) && image.complete && image.naturalWidth === 0).map((image) => image.src));
+        expect(brokenLocalImages, `Broken local images on ${route}`).toEqual([]);
+    });
+}
+
+for (const route of adminRoutes) {
+    test(`unauthenticated admin route ${route} is protected`, async ({ page }) => {
+        const pageErrors = [];
+        page.on('pageerror', (error) => pageErrors.push(error.message));
+        const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
+        expect(response, `No response for ${route}`).toBeTruthy();
+        expect(response.status(), `${route} returned HTTP ${response.status()}`).toBeLessThan(500);
+        await expect(page).toHaveURL(/\/auth\/login/);
+        expect(pageErrors, `Uncaught browser errors on ${route}`).toEqual([]);
+    });
+}
+
+test('private customer pages redirect to login when unauthenticated', async ({ page }) => {
+    for (const route of ['/profile', '/orders']) {
+        const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
+        expect(response?.status() || 0, `${route} did not return a response`).toBeLessThan(500);
+        await expect(page).toHaveURL(/\/auth\/login/);
+    }
+});
+
+test('unknown product and category slugs return 404', async ({ request }) => {
+    for (const route of ['/products/seo-test-missing-product', '/product/seo-test-missing-product', '/categories/seo-test-missing-category']) {
+        const response = await request.get(route);
+        expect(response.status(), `${route} should not return a soft 404`).toBe(404);
+    }
+});
+
+test('catalog items can be added to cart and checkout validates before submission', async ({ page, request }) => {
+    const response = await request.get('/api/products');
+    expect(response.status()).toBe(200);
+    const products = await response.json();
+    const productIndex = products.findIndex((item) => Number(item.stock) > 0);
+    test.skip(productIndex < 0, 'No in-stock catalog items are available in the connected Supabase project.');
+    const product = products[productIndex];
+    await page.goto('/products', { waitUntil: 'domcontentloaded' });
+    const addButtons = page.getByRole('button', { name: 'Add', exact: true });
+    await expect(addButtons.first()).toBeVisible();
+    await addButtons.nth(productIndex).click();
+    await page.goto('/cart', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(product.name, { exact: true })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Proceed to checkout' }).click();
+    await expect(page.getByRole('button', { name: 'Checkout & Pay' })).toBeVisible();
+    await page.getByRole('button', { name: 'Checkout & Pay' }).click();
+    await expect(page.getByText('Please enter your name, phone number, and delivery address.')).toBeVisible();
+    await expect(page).toHaveURL(/\/checkout$/);
+});
+
+test('API permits public reads and rejects unauthenticated mutations', async ({ request }) => {
+    for (const route of ['/api/categories', '/api/site-settings']) {
+        const response = await request.get(route);
+        expect(response.status(), `${route} returned ${response.status()}`).toBe(200);
+    }
+    expect((await request.get('/api/products')).status()).toBe(200);
+    expect((await request.get('/api/orders')).status()).toBe(401);
+    expect((await request.get('/api/profile')).status()).toBe(405);
+    expect((await request.get('/api/notifications')).status()).toBe(401);
+    expect((await request.get('/api/admin/dashboard')).status()).toBe(401);
+    const adminApiPaths = [
+        '/api/admin/activity', '/api/admin/customer-requests', '/api/admin/manual-payments', '/api/admin/customers/00000000-0000-0000-0000-000000000000',
+        '/api/admin/invitations', '/api/admin/inventory', '/api/admin/orders', '/api/admin/users',
+    ];
+    for (const route of adminApiPaths) expect((await request.get(route)).status(), route).toBe(401);
+    for (const route of ['/api/mpesa/status', '/api/auth/password', '/api/auth/change-password', '/api/mpesa/callback', '/api/payments/mpesa/callback']) {
+        const response = await request.get(route);
+        expect(response.status(), `${route} returned ${response.status()}`).toBeLessThan(500);
+    }
+    expect((await request.get('/api/products?search=white%20bag')).status()).toBe(200);
+    const injectionSearch = await request.get('/api/products?search=%22%2Cis_active.eq.false%29%2Cname.ilike.%25x');
+    expect(injectionSearch.status()).toBe(200);
+    for (const [route, method, data] of [
+        ['/api/products', 'post', { name: 'QA test product' }],
+        ['/api/categories', 'post', { name: 'QA test category' }],
+        ['/api/site-settings', 'put', { section: 'seo', values: {} }],
+    ]) {
+        const response = await request[method](route, { data });
+        expect([401, 403]).toContain(response.status());
+    }
+    expect((await request.post('/api/checkout', { data: {} })).status()).toBe(400);
+    expect((await request.post('/api/customer-requests', { data: {} })).status()).toBe(400);
+    expect((await request.post('/api/payments/mpesa/stkpush', { data: {} })).status()).toBe(400);
+});
+
+test('SEO endpoints publish a sitemap and safe robots policy', async ({ request }) => {
+    const robotsResponse = await request.get('/robots.txt');
+    expect(robotsResponse.status()).toBe(200);
+    const robotsText = await robotsResponse.text();
+    expect(robotsText).toContain('Sitemap:');
+    expect(robotsText).toContain('Allow: /');
+    expect(robotsText).toContain('Disallow: /admin/');
+
+    const sitemapResponse = await request.get('/sitemap.xml');
+    expect(sitemapResponse.status()).toBe(200);
+    const xml = await sitemapResponse.text();
+    expect(xml).toContain('<urlset');
+    expect(xml).toContain('banjluxe.com');
+    expect(xml).not.toContain('/admin/');
+    expect(xml).not.toContain('/api/');
+});
+
+test('primary public pages contain a unique title and canonical link', async ({ page }) => {
+    for (const route of ['/', '/products', '/categories', '/about', '/contact']) {
+        await page.goto(route, { waitUntil: 'domcontentloaded' });
+        expect((await page.title()).trim()).not.toBe('');
+        await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
+    }
+});
+
+test('login form validates credentials locally without attempting authentication', async ({ page }) => {
+    let authRequestCount = 0;
+    page.on('request', (request) => {
+        if (/auth|login/i.test(request.url()) && request.method() !== 'GET') authRequestCount += 1;
+    });
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
+    await page.locator('input[type="email"]').fill('qa@example.com');
+    await page.locator('input[type="password"]').fill('x');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByText('Password must be at least 6 characters')).toBeVisible();
+    expect(authRequestCount).toBe(0);
+});
+
+test('homepage JSON-LD contains Organization and WebSite records', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const scripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+    expect(scripts.length).toBeGreaterThan(0);
+    const records = scripts.flatMap((script) => {
+        const parsed = JSON.parse(script);
+        return Array.isArray(parsed) ? parsed : [parsed];
+    });
+    expect(records.some((record) => record['@type'] === 'Organization')).toBeTruthy();
+    expect(records.some((record) => record['@type'] === 'WebSite')).toBeTruthy();
+});
+
+test('live product and category pages expose unique metadata and structured data', async ({ page, request }) => {
+    const productResponse = await request.get('/api/products');
+    expect(productResponse.status()).toBe(200);
+    const products = await productResponse.json();
+    if (products.length) {
+        const product = products[0];
+        await page.goto(`/products/${product.slug}`, { waitUntil: 'domcontentloaded' });
+        expect(await page.title()).toContain(product.name);
+        const productCanonical = new URL(await page.locator('link[rel="canonical"]').getAttribute('href'));
+        expect(productCanonical.hostname).toBe('banjluxe.com');
+        const scripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+        const records = scripts.flatMap((script) => {
+            const parsed = JSON.parse(script);
+            return Array.isArray(parsed) ? parsed : [parsed];
+        });
+        const productRecord = records.find((record) => record['@type'] === 'Product');
+        expect(productRecord?.name).toBe(product.name);
+        expect(productRecord?.offers?.priceCurrency).toBe('KES');
+        if (productRecord?.aggregateRating) {
+            expect(Number(productRecord.aggregateRating.ratingValue)).toBeGreaterThanOrEqual(1);
+            expect(Number(productRecord.aggregateRating.ratingValue)).toBeLessThanOrEqual(5);
+            expect(Number(productRecord.aggregateRating.reviewCount)).toBeGreaterThan(0);
+        }
+    }
+
+    const categoryResponse = await request.get('/api/categories');
+    expect(categoryResponse.status()).toBe(200);
+    const categories = await categoryResponse.json();
+    if (categories.length) {
+        const category = categories[0];
+        await page.goto(`/categories/${category.slug}`, { waitUntil: 'domcontentloaded' });
+        expect(await page.title()).toContain(category.name);
+        const categoryCanonical = new URL(await page.locator('link[rel="canonical"]').getAttribute('href'));
+        expect(categoryCanonical.hostname).toBe('banjluxe.com');
+        const scripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+        expect(scripts.some((script) => JSON.parse(script)['@type'] === 'BreadcrumbList')).toBeTruthy();
+    }
+});
+
+test('private routes publish noindex metadata', async ({ page }) => {
+    for (const route of ['/cart', '/checkout', '/search', '/auth/login']) {
+        await page.goto(route, { waitUntil: 'domcontentloaded' });
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    }
+});

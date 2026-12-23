@@ -1,6 +1,11 @@
 import Link from 'next/link';
 import CategoryCard from '@/components/store/CategoryCard';
 import { getCategories } from '@/lib/services/category.service';
+import { getStaticPageMetadata } from '@/lib/seo';
+
+export async function generateMetadata() {
+    return getStaticPageMetadata('/categories', 'Shop by category', 'Browse fashion collections and product categories at Step Into Style.');
+}
 
 export default async function CategoriesPage() {
     const categories = await getCategories();

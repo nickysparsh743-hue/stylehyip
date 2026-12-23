@@ -1,0 +1,18 @@
+<svg
+
+
+    xmlns="http://www.w3.org/2000/svg" width="800" height="900" viewBox="0 0 800 900" role="img" aria-labelledby="title desc">
+    <title id="title">Product image unavailable</title>
+    <desc id="desc">Neutral placeholder artwork for a missing store product image.</desc>
+    <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#f5f5f4" />
+            <stop offset="1" stop-color="#e7e5e4" />
+        </linearGradient>
+    </defs>
+    <rect width="800" height="900" fill="url(#bg)" />
+    <circle cx="400" cy="365" r="145" fill="#d6d3d1" />
+    <path d="M400 260c-58 0-105 47-105 105s47 105 105 105 105-47 105-105-47-105-105-105zm0 42a63 63 0 1 1 0 126 63 63 0 0 1 0-126z" fill="#a8a29e" />
+    <text x="400" y="605" text-anchor="middle" fill="#57534e" font-family="Arial,sans-serif" font-size="30" font-weight="600">Image coming soon</text>
+    <text x="400" y="650" text-anchor="middle" fill="#78716c" font-family="Arial,sans-serif" font-size="20">Step Into Style</text>
+</svg>

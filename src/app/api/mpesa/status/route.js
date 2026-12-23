@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getPaymentStatus } from '@/lib/mpesa/status';
+import { getPaymentStatus, reconcilePayment } from '@/lib/mpesa/status';
 import { getAccessibleOrder } from '@/lib/orders/access';
 
 export async function GET(request) {
@@ -8,15 +8,13 @@ export async function GET(request) {
         const paymentId = searchParams.get('paymentId');
         const orderId = searchParams.get('orderId');
 
-        if (!paymentId && !orderId) {
-            return NextResponse.json({ error: 'Payment ID or order ID is required.' }, { status: 400 });
+        if (!orderId) {
+            return NextResponse.json({ error: 'Order ID is required.' }, { status: 400 });
         }
 
-        if (orderId) {
-            const accessibleOrder = await getAccessibleOrder({ request, orderId });
-            if (!accessibleOrder) {
-                return NextResponse.json({ error: 'Order not found or access denied.' }, { status: 404 });
-            }
+        const accessibleOrder = await getAccessibleOrder({ request, orderId });
+        if (!accessibleOrder) {
+            return NextResponse.json({ error: 'Order not found or access denied.' }, { status: 404 });
         }
 
         if (paymentId && !/^[0-9a-fA-F-]{36}$/.test(paymentId)) {
@@ -26,28 +24,34 @@ export async function GET(request) {
         const result = await getPaymentStatus({ paymentId, orderId });
 
         if (!result) {
-            return NextResponse.json({ success: true, status: 'unknown', payment: null, order: null });
+            return NextResponse.json({ success: true, status: 'unknown', payment: null, order: null, final: true });
         }
 
-        if (!orderId) {
-            const accessibleOrder = await getAccessibleOrder({ request, orderId: result.payment.order_id });
-            if (!accessibleOrder) {
-                return NextResponse.json({ error: 'Order not found or access denied.' }, { status: 404 });
-            }
+        if (result.payment.order_id !== accessibleOrder.id) {
+            return NextResponse.json({ error: 'Payment does not belong to this order.' }, { status: 404 });
         }
+
+        const status = await reconcilePayment({ paymentId: result.payment.id, orderId: accessibleOrder.id });
+        if (!status) return NextResponse.json({ error: 'Payment attempt not found.' }, { status: 404 });
 
         return NextResponse.json({
             success: true,
-            paymentId: result.payment.id,
-            orderId: result.payment.order_id,
-            status: result.payment.status,
+            paymentId: status.paymentId,
+            orderId: status.orderId,
+            status: status.status,
             amount: result.payment.amount,
             checkoutRequestId: result.payment.checkout_request_id,
             merchantRequestId: result.payment.merchant_request_id,
-            mpesaReceiptNumber: result.payment.mpesa_receipt_number,
-            orderStatus: result.order?.status || null,
-            resultCode: result.payment.result_code,
-            resultDescription: result.payment.result_description,
+            mpesaReceiptNumber: status.mpesaReceiptNumber || result.payment.mpesa_receipt_number,
+            phoneNumber: result.payment.phone_number || result.payment.payer_phone,
+            transactionDate: result.payment.transaction_date,
+            orderStatus: status.orderStatus || result.order?.status || null,
+            orderPaymentStatus: result.order?.payment_status || null,
+            resultCode: status.resultCode || result.payment.result_code,
+            resultDescription: status.resultDescription || result.payment.result_description,
+            final: status.final,
+            retryAfterSeconds: status.retryAfterSeconds || null,
+            manualReferenceAllowed: status.manualReferenceAllowed === true,
         });
     } catch (error) {
         console.error('Payment status lookup failed:', error);

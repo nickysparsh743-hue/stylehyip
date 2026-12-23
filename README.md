@@ -67,6 +67,11 @@ Apply the SQL migrations in `database/migrations/` in ascending numeric order:
 | `006` | Inventory and reservations |
 | `007` | Order lifecycle and expiry handling |
 | `008` | Notification system and cleanup |
+| `009` | Secure customer activation and profile-security trigger |
+| `010` | Ecommerce SEO fields |
+| `011` | Product deletion foreign-key behavior |
+| `012` | Non-recursive admin RLS policies |
+| `013` | M-Pesa reconciliation and manual-reference review |
 
 For a fresh database, review `src/lib/supabase/schema.sql` before applying migrations. Existing deployments should treat the numbered migrations as the authoritative upgrade sequence.
 
@@ -104,7 +109,7 @@ Use a public HTTPS callback URL in production. `localhost` callbacks cannot be r
 
 Before running the full application:
 
-1. Apply migrations `001` through `008`.
+1. Apply migrations `001` through `012` in ascending order.
 2. Enable email/password authentication.
 3. Configure Site URL and Auth redirects.
 4. Create the public `product-images` storage bucket.

@@ -15,7 +15,7 @@ export async function GET(request, { params }) {
         const supabase = createSupabaseAdminClient();
         const [{ data: items, error: itemsError }, { data: payments, error: paymentsError }, { data: activity, error: activityError }, { data: reviews }] = await Promise.all([
             supabase.from('order_items').select('id,product_id,product_name,quantity,unit_price,subtotal,product:products(id,name,slug,image_url)').eq('order_id', orderId).order('created_at'),
-            supabase.from('payments').select('id,status,amount,payment_method,payer_phone,phone_number,reference,mpesa_receipt_number,result_code,result_description,checkout_request_id,merchant_request_id,transaction_date,created_at,updated_at').eq('order_id', orderId).order('created_at', { ascending: false }),
+            supabase.from('payments').select('id,status,amount,payment_method,payer_phone,phone_number,reference,manual_reference,manual_reviewed_at,mpesa_receipt_number,result_code,result_description,checkout_request_id,merchant_request_id,transaction_date,created_at,updated_at').eq('order_id', orderId).order('created_at', { ascending: false }),
             supabase.from('order_activity').select('*').eq('order_id', orderId).eq('is_customer_visible', true).order('created_at', { ascending: true }),
             supabase.from('reviews').select('id,rating,comment,order_item_id,status,updated_at').eq('order_id', orderId),
         ]);

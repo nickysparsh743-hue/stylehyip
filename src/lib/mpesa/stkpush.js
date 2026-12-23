@@ -1,6 +1,9 @@
+import 'server-only';
+
 import { getMpesaConfig } from './config';
 import { normalizeKenyanPhoneNumber } from './phone';
 import { getMpesaAccessToken } from './auth';
+import { interpretStkQueryResponse, MpesaResponseError, validateStkPushResponse } from './contract';
 
 export function getMpesaTimestamp(date = new Date()) {
     const year = date.getFullYear();
@@ -33,50 +36,92 @@ export async function initiateMpesaStkPush({
         throw new Error('Payment amount must be greater than zero.');
     }
 
-    const config = getMpesaConfig();
-    const normalizedPhone = normalizeKenyanPhoneNumber(phoneNumber);
-    const timestamp = getMpesaTimestamp();
-    const password = generateMpesaPassword(config.businessShortCode, config.passkey, timestamp);
-    const token = await getMpesaAccessToken();
+    let config;
+    let normalizedPhone;
+    let timestamp;
+    let password;
+    let token;
+    try {
+        config = getMpesaConfig();
+        normalizedPhone = normalizeKenyanPhoneNumber(phoneNumber);
+        timestamp = getMpesaTimestamp();
+        password = generateMpesaPassword(config.businessShortCode, config.passkey, timestamp);
+        token = await getMpesaAccessToken();
+    } catch (error) {
+        throw new MpesaResponseError(error.message || 'M-Pesa could not be prepared.', { definitive: true });
+    }
     const reference = accountReference || `ORDER-${String(orderId).slice(0, 8).toUpperCase()}`;
     const description = transactionDesc || `Order ${reference} payment`;
 
-    const response = await fetch(`${config.baseUrl}/mpesa/stkpush/v1/processrequest`, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            BusinessShortCode: config.businessShortCode,
-            Password: password,
-            Timestamp: timestamp,
-            TransactionType: 'CustomerPayBillOnline',
-            Amount: Math.round(numericAmount),
-            PartyA: normalizedPhone,
-            PartyB: config.businessShortCode,
-            PhoneNumber: normalizedPhone,
-            CallBackURL: config.callbackUrl,
-            AccountReference: reference,
-            TransactionDesc: description,
-        }),
-    });
+    let response;
+    try {
+        response = await fetch(`${config.baseUrl}/mpesa/stkpush/v1/processrequest`, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+            },
+            signal: AbortSignal.timeout(20000),
+            body: JSON.stringify({
+                BusinessShortCode: config.businessShortCode,
+                Password: password,
+                Timestamp: timestamp,
+                TransactionType: 'CustomerPayBillOnline',
+                Amount: Math.round(numericAmount),
+                PartyA: normalizedPhone,
+                PartyB: config.businessShortCode,
+                PhoneNumber: normalizedPhone,
+                CallBackURL: config.callbackUrl,
+                AccountReference: reference,
+                TransactionDesc: description,
+            }),
+        });
+    } catch (error) {
+        throw new MpesaResponseError('Safaricom did not respond before the request timed out. Check payment status before trying again.');
+    }
 
-    const payload = await response.json().catch(() => ({}));
-
+    const payload = await response.json().catch(() => null);
     if (!response.ok) {
-        throw new Error(payload?.errorMessage || 'Safaricom STK Push request failed.');
+        throw new MpesaResponseError(
+            payload?.errorMessage || payload?.ResponseDescription || 'Safaricom did not confirm whether it accepted the payment request.',
+            { definitive: (response.status >= 400 && response.status < 500) || (payload?.ResponseCode !== undefined && String(payload.ResponseCode) !== '0') },
+        );
     }
 
-    if (payload?.ResponseCode && payload.ResponseCode !== '0') {
-        throw new Error(payload?.ResponseDescription || 'Safaricom rejected the STK Push request.');
+    return validateStkPushResponse(payload);
+}
+
+export async function queryMpesaStkStatus({ checkoutRequestId, merchantRequestId = null }) {
+    if (!checkoutRequestId) throw new Error('Checkout request ID is required to reconcile an M-Pesa payment.');
+    const config = getMpesaConfig();
+    const timestamp = getMpesaTimestamp();
+    const password = generateMpesaPassword(config.businessShortCode, config.passkey, timestamp);
+    const token = await getMpesaAccessToken();
+
+    let response;
+    try {
+        response = await fetch(`${config.baseUrl}/mpesa/stkpushquery/v1/query`, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+            },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({
+                BusinessShortCode: config.businessShortCode,
+                Password: password,
+                Timestamp: timestamp,
+                CheckoutRequestID: checkoutRequestId,
+            }),
+        });
+    } catch {
+        throw new MpesaResponseError('Safaricom status could not be reached. The payment remains unresolved.');
     }
 
-    return {
-        merchantRequestId: payload?.MerchantRequestID || null,
-        checkoutRequestId: payload?.CheckoutRequestID || null,
-        responseCode: payload?.ResponseCode || '0',
-        responseDescription: payload?.ResponseDescription || 'Success. Awaiting customer confirmation.',
-        customerMessage: payload?.CustomerMessage || 'STK Push sent. Please check your phone.',
-    };
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new MpesaResponseError(payload?.errorMessage || payload?.ResponseDescription || 'Safaricom could not confirm payment status.');
+    }
+
+    return interpretStkQueryResponse(payload, checkoutRequestId, merchantRequestId);
 }

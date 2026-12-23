@@ -87,6 +87,24 @@ Open Supabase SQL Editor and apply every migration exactly once, in numerical or
 6. `006_inventory_management.sql`
 7. `007_order_management.sql`
 8. `008_notification_system.sql`
+9. `009_secure_customer_activation.sql`
+10. `010_ecommerce_seo_fields.sql`
+11. `011_allow_product_deletion.sql`
+12. `012_fix_admin_rls_recursion.sql`
+13. `013_mpesa_reconciliation_and_manual_review.sql`
+
+Migration 013 adds server-only, transactional payment initiation/settlement RPCs, STK status reconciliation tracking, receipt uniqueness and administrator-reviewed customer reference submissions. Before applying it, check existing duplicate non-null `checkout_request_id`, `merchant_request_id`, or already-successful receipt values; the unique indexes intentionally fail rather than delete or rewrite historical transactions. Apply the migration only once and reconcile any reported duplicates manually before retrying.
+
+Read-only duplicate preflight:
+
+```sql
+select checkout_request_id, count(*) from public.payments where checkout_request_id is not null group by checkout_request_id having count(*) > 1;
+select merchant_request_id, count(*) from public.payments where merchant_request_id is not null group by merchant_request_id having count(*) > 1;
+select upper(btrim(mpesa_receipt_number)), count(*) from public.payments where mpesa_receipt_number is not null and status in ('paid','successful') group by upper(btrim(mpesa_receipt_number)) having count(*) > 1;
+select order_id, count(*) from public.payments where status in ('initiating','pending','no_response') group by order_id having count(*) > 1;
+```
+
+STK Query uses the same server-side Daraja app credentials, environment, shortcode and passkey as STK Push. Configure a public HTTPS callback URL in production. Customer-submitted M-Pesa references are claims only; unless the merchant has a separately configured Safaricom transaction-verification facility, administrators must verify them against the merchant's actual M-Pesa records before approval.
 
 For a fresh database, also review `src/lib/supabase/schema.sql` as a baseline. It may differ from the migrations where migrations add newer fields. The migrations are the authoritative implementation sequence for existing deployments.
 

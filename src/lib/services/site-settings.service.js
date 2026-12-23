@@ -46,6 +46,10 @@ export const DEFAULT_SITE_SETTINGS = {
         author: 'Step Into Style',
         analyticsId: '',
         searchConsoleVerification: '',
+        canonicalUrl: 'https://banjluxe.com',
+        twitterCard: 'summary_large_image',
+        robotsIndex: true,
+        robotsFollow: true,
     },
     legal: {
         privacyPolicy: '', termsAndConditions: '', returnPolicy: '', shippingPolicy: '', cancellationPolicy: '',
@@ -70,9 +74,7 @@ export async function getPublicSiteSettings() {
         .eq('id', 1)
         .maybeSingle();
 
-    if (error) {
-        throw new Error(error.message);
-    }
+    if (error) throw new Error(error.message);
     return mergeSettings(data?.settings);
 }
 
