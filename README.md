@@ -71,6 +71,7 @@ Apply the SQL migrations in `database/migrations/` in ascending numeric order:
 | `010` | Ecommerce SEO fields |
 | `011` | Product deletion foreign-key behavior |
 | `012` | Non-recursive admin RLS policies |
+| `013` | M-Pesa reconciliation and manual-reference review |
 
 For a fresh database, review `src/lib/supabase/schema.sql` before applying migrations. Existing deployments should treat the numbered migrations as the authoritative upgrade sequence.
 

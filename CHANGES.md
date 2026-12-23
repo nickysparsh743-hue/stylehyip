@@ -17,6 +17,8 @@
 ## Commerce and operations
 
 - Added inventory management and product deletion migrations, M-Pesa/order workflows, notifications, and site configuration support.
+- Hardened STK acceptance and callbacks, added stored-ID Daraja STK Query reconciliation, duplicate-charge guards, and customer manual-reference submission with an administrator verification queue (`013_mpesa_reconciliation_and_manual_review.sql`).
+- Added payment/order timeline states and audit records; manual reference submissions do not become paid until an administrator verifies merchant records.
 - Updated customer-facing and admin pages to use the account, inventory, and order-management APIs.
 - Added Playwright route/authorization coverage and a legal-content sanitization unit test.
 
@@ -24,6 +26,7 @@
 
 - `npm test`: passed (1 test).
 - `npm run test:e2e`: passed (46 tests).
+- Added offline STK response, callback idempotency/matching, reference validation, and migration security-contract tests.
 - `npm run lint`: passed with 0 errors; 2 image-optimization warnings remain.
 - `npm run build`: passed, including Next.js TypeScript validation.
 - Local read-only Supabase checks and storefront smoke tests passed. Authenticated admin verification is pending: the configured server-only service-role key returned HTTP 401, and migrations through `012_fix_admin_rls_recursion.sql` must be applied to the target database. No production data was modified.

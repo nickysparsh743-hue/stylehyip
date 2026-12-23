@@ -8,7 +8,7 @@ export async function GET(request) {
     const admin = auth.admin;
     const { data: orders, error } = await admin
         .from('orders')
-        .select(`*,order_items(id,product_name,quantity,unit_price,subtotal,product:products(id,name,slug,image_url)),payments(id,payment_method,payer_phone,phone_number,amount,status,reference,mpesa_receipt_number,checkout_request_id,merchant_request_id,transaction_date,result_code,result_description,created_at,updated_at),activity:order_activity(id,event_type,description,actor_type,actor_id,reference,details,created_at,is_customer_visible)`)
+        .select(`*,order_items(id,product_name,quantity,unit_price,subtotal,product:products(id,name,slug,image_url)),payments(id,payment_method,payer_phone,phone_number,amount,status,reference,manual_reference,manual_reviewed_by,manual_reviewed_at,manual_review_note,manual_rejection_reason,mpesa_receipt_number,checkout_request_id,merchant_request_id,transaction_date,result_code,result_description,created_at,updated_at),activity:order_activity(id,event_type,description,actor_type,actor_id,reference,details,created_at,is_customer_visible)`)
         .order('created_at', { ascending: false });
     if (error) return NextResponse.json({ error: 'Unable to load orders.' }, { status: 500 });
 
@@ -64,7 +64,7 @@ export async function PATCH(request) {
         const method = String(payload.paymentMethod || '').trim().toLowerCase();
         const reference = String(payload.reference || '').trim();
         const note = String(payload.note || '').trim();
-        if (!['mpesa', 'cash', 'bank_transfer', 'bank'].includes(method)) return NextResponse.json({ error: 'Valid payment method is required.' }, { status: 400 });
+        if (!['cash', 'bank_transfer', 'bank'].includes(method)) return NextResponse.json({ error: 'Use the manual M-Pesa review queue for M-Pesa receipts. This action is only for cash or bank payments.' }, { status: 400 });
         if (!Number.isInteger(amount) || amount <= 0) return NextResponse.json({ error: 'Amount received must be a positive integer.' }, { status: 400 });
         const { error } = await admin.rpc('confirm_manual_payment', { p_order_id: orderId, p_amount: amount, p_method: method, p_reference: reference || null, p_note: note || null, p_admin_id: user.id });
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });

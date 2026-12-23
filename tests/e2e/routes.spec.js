@@ -11,7 +11,7 @@ const adminRoutes = [
     '/admin', '/admin/products', '/admin/products/new', '/admin/categories', '/admin/customers',
     '/admin/users', '/admin/orders', '/admin/inventory',
     '/admin/activity', '/admin/administrators', '/admin/invitations', '/admin/customer-requests',
-    '/admin/settings', '/admin/seo',
+    '/admin/settings', '/admin/seo', '/admin/manual-payments',
 ];
 
 for (const route of publicRoutes) {
@@ -99,7 +99,7 @@ test('API permits public reads and rejects unauthenticated mutations', async ({ 
     expect((await request.get('/api/notifications')).status()).toBe(401);
     expect((await request.get('/api/admin/dashboard')).status()).toBe(401);
     const adminApiPaths = [
-        '/api/admin/activity', '/api/admin/customer-requests', '/api/admin/customers/00000000-0000-0000-0000-000000000000',
+        '/api/admin/activity', '/api/admin/customer-requests', '/api/admin/manual-payments', '/api/admin/customers/00000000-0000-0000-0000-000000000000',
         '/api/admin/invitations', '/api/admin/inventory', '/api/admin/orders', '/api/admin/users',
     ];
     for (const route of adminApiPaths) expect((await request.get(route)).status(), route).toBe(401);

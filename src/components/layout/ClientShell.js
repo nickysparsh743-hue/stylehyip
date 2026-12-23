@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CartProvider, useCart } from '@/context/CartContext';
 import { AuthProvider, useAuth } from '@/lib/context/AuthContext';
 import { ToastProvider } from '@/components/ui/ToastProvider';
+import NotificationCenter from '@/components/notifications/NotificationCenter';
 import { siteConfig } from '@/lib/store-data';
 
 function NavBar() {
@@ -82,6 +83,7 @@ function NavBar() {
                             <span aria-label="Loading account" aria-busy="true" className="h-9 w-20 animate-pulse rounded-full border border-stone-200 bg-stone-100" />
                         ) : user ? (
                             <>
+                                <NotificationCenter />
                                 <Link href="/profile" className="rounded-full border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 hover:text-stone-900">
                                     Profile
                                 </Link>
