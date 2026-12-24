@@ -54,6 +54,10 @@ export const DEFAULT_SITE_SETTINGS = {
     legal: {
         privacyPolicy: '', termsAndConditions: '', returnPolicy: '', shippingPolicy: '', cancellationPolicy: '',
     },
+    shipping: {
+        locations: '', timelines: '', charges: '', processingTime: '', tracking: '',
+        delaysAndAttempts: '', updateAddress: '', unavailableRecipient: '',
+    },
 };
 
 function mergeSettings(value = {}) {

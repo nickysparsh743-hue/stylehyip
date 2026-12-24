@@ -22,6 +22,7 @@ Stylehyip is a Next.js ecommerce storefront and administration dashboard backed 
 - Order processing, status updates, and payment review
 - Customer management, account status, invitations, and administrators
 - Customer request handling
+- Customer support enquiries, Help Center FAQs, and Resend notifications
 - Site settings and public configuration
 - Store notification management and account activity records
 
@@ -72,12 +73,17 @@ Apply the SQL migrations in `database/migrations/` in ascending numeric order:
 | `011` | Product deletion foreign-key behavior |
 | `012` | Non-recursive admin RLS policies |
 | `013` | M-Pesa reconciliation and manual-reference review |
+| `014` | Notification reliability and order/payment events |
+| `015` | M-Pesa payment RLS hardening and verified settlement |
+| `016` | Customer support enquiries, FAQs, and email templates |
 
 For a fresh database, review `src/lib/supabase/schema.sql` before applying migrations. Existing deployments should treat the numbered migrations as the authoritative upgrade sequence.
 
 Detailed setup instructions:
 
 - [`SUPABASE_SITE_SETUP.md`](./SUPABASE_SITE_SETUP.md) — environment, authentication, storage, M-Pesa, migrations, and deployment
+- [`PAYMENTS_SETUP.md`](./PAYMENTS_SETUP.md) — Daraja sandbox/production setup, callbacks, payment verification, and manual review
+- [`SUPPORT_EMAIL_SETUP.md`](./SUPPORT_EMAIL_SETUP.md) — customer enquiries, Resend, FAQs, shipping details, and WhatsApp setup
 - [`SUPABASE_NOTIFICATIONS.md`](./SUPABASE_NOTIFICATIONS.md) — Realtime, notification RLS, retention, cleanup, and scheduling
 
 ## Environment Variables
@@ -121,7 +127,7 @@ Keep Supabase Row Level Security enabled. Browser code must not update administr
 
 ## M-Pesa
 
-The application initiates STK Push requests through server routes and records payment lifecycle updates in Supabase. A payment is only confirmed by a validated successful callback.
+The application initiates STK Push requests through server routes and records payment lifecycle updates in Supabase. Callback and STK Query reconciliation verify payments server-side; customer-submitted references remain pending until an administrator checks merchant records. See [`PAYMENTS_SETUP.md`](./PAYMENTS_SETUP.md) for setup and operational guidance.
 
 Production deployments require:
 
