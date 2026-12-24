@@ -1,3 +1,5 @@
+import 'server-only';
+
 export function getMpesaConfig() {
     const envName = (process.env.MPESA_ENV || 'sandbox').trim().toLowerCase();
     const consumerKey = process.env.MPESA_CONSUMER_KEY;

@@ -21,6 +21,7 @@ export default function NotificationCenter() {
     const [items, setItems] = useState([]);
     const [unreadCount, setUnreadCount] = useState(0);
     const [loading, setLoading] = useState(false);
+    const [errorMessage, setErrorMessage] = useState('');
     const channelRef = useRef(null);
     const inFlightLoadRef = useRef(null);
 
@@ -32,8 +33,13 @@ export default function NotificationCenter() {
         const request = (async () => {
             try {
                 const response = await fetch('/api/notifications?limit=8', { cache: 'no-store' });
-                const data = await response.json();
-                if (response.ok) { setItems(data.notifications || []); setUnreadCount(data.unreadCount || 0); }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Unable to load notifications.');
+                setItems(data.notifications || []);
+                setUnreadCount(data.unreadCount || 0);
+                setErrorMessage('');
+            } catch (error) {
+                setErrorMessage(error.message || 'Unable to load notifications.');
             } finally {
                 setLoading(false);
                 inFlightLoadRef.current = null;
@@ -50,17 +56,45 @@ export default function NotificationCenter() {
         channelRef.current = supabase.channel(`notifications:${user.id}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => void load())
             .subscribe();
-        return () => { window.clearTimeout(timer); if (channelRef.current) supabase.removeChannel(channelRef.current); };
+        const refreshOnFocus = () => {
+            if (document.visibilityState === 'visible') void load();
+        };
+        const refreshTimer = window.setInterval(() => void load(), 30_000);
+        window.addEventListener('focus', refreshOnFocus);
+        window.addEventListener('notifications:changed', refreshOnFocus);
+        document.addEventListener('visibilitychange', refreshOnFocus);
+        return () => {
+            window.clearTimeout(timer);
+            window.clearInterval(refreshTimer);
+            window.removeEventListener('focus', refreshOnFocus);
+            window.removeEventListener('notifications:changed', refreshOnFocus);
+            document.removeEventListener('visibilitychange', refreshOnFocus);
+            if (channelRef.current) supabase.removeChannel(channelRef.current);
+        };
     }, [user, load]);
 
     async function markRead(id) {
-        await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'read', id }) });
-        await load();
+        await updateNotifications({ action: 'read', id });
     }
 
     async function markAll() {
-        await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'read_all' }) });
-        await load();
+        await updateNotifications({ action: 'read_all' });
+    }
+
+    async function updateNotifications(payload) {
+        try {
+            const response = await fetch('/api/notifications', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Unable to update notifications.');
+            window.dispatchEvent(new Event('notifications:changed'));
+            await load();
+        } catch (error) {
+            setErrorMessage(error.message || 'Unable to update notifications.');
+        }
     }
 
     if (!user) return null;
@@ -71,7 +105,7 @@ export default function NotificationCenter() {
                 Bell
                 {unreadCount > 0 ? <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] text-white">{unreadCount > 99 ? '99+' : unreadCount}</span> : null}
             </button>
-            {open ? <div className="absolute right-0 z-50 mt-2 w-[calc(100vw-2rem)] max-w-sm rounded-[1.5rem] border border-stone-200 bg-white p-3 shadow-xl sm:w-96"><div className="flex items-center justify-between px-2 py-2"><h2 className="font-semibold text-stone-900">Notifications</h2><button type="button" onClick={markAll} className="text-xs font-semibold text-stone-600">Mark all read</button></div><div className="max-h-[420px] overflow-y-auto">{loading ? <p className="p-4 text-sm text-stone-500">Loading…</p> : items.length ? items.map((item) => <Link key={item.id} href={linkFor(item, role)} onClick={() => markRead(item.id)} className={`block rounded-xl border-b border-stone-100 p-3 ${item.is_read ? '' : 'bg-amber-50'}`}><p className="text-sm font-semibold text-stone-900">{item.title}</p><p className="mt-1 line-clamp-2 text-xs text-stone-600">{item.body}</p><p className="mt-2 text-[10px] text-stone-400">{new Date(item.created_at).toLocaleString()}</p></Link>) : <p className="p-6 text-center text-sm text-stone-500">No notifications.</p>}</div><Link href={role === 'admin' ? '/notifications' : '/notifications'} onClick={() => setOpen(false)} className="mt-2 block rounded-xl bg-stone-900 px-4 py-3 text-center text-xs font-semibold text-white">View all notifications</Link></div> : null}
+            {open ? <div className="absolute right-0 z-50 mt-2 w-[calc(100vw-2rem)] max-w-sm rounded-[1.5rem] border border-stone-200 bg-white p-3 shadow-xl sm:w-96"><div className="flex items-center justify-between px-2 py-2"><h2 className="font-semibold text-stone-900">Notifications</h2><button type="button" onClick={markAll} disabled={!unreadCount} className="text-xs font-semibold text-stone-600 disabled:opacity-50">Mark all read</button></div>{errorMessage ? <p role="alert" className="px-3 py-2 text-xs text-red-700">{errorMessage}</p> : null}<div className="max-h-[420px] overflow-y-auto">{loading ? <p className="p-4 text-sm text-stone-500">Loading…</p> : items.length ? items.map((item) => <Link key={item.id} href={linkFor(item, role)} onClick={() => void markRead(item.id)} className={`block rounded-xl border-b border-stone-100 p-3 ${item.is_read ? '' : 'bg-amber-50'}`}><p className="text-sm font-semibold text-stone-900">{item.title}</p><p className="mt-1 line-clamp-2 text-xs text-stone-600">{item.body}</p><p className="mt-2 text-[10px] text-stone-400">{new Date(item.created_at).toLocaleString()}</p></Link>) : <p className="p-6 text-center text-sm text-stone-500">No notifications.</p>}</div><Link href="/notifications" onClick={() => setOpen(false)} className="mt-2 block rounded-xl bg-stone-900 px-4 py-3 text-center text-xs font-semibold text-white">View all notifications</Link></div> : null}
         </div>
     );
 }

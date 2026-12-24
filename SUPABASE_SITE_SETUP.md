@@ -2,6 +2,8 @@
 
 This guide documents the Supabase, authentication, storage, M-Pesa, notifications, and deployment configuration required by Stylehyip.
 
+For detailed operational steps, see [PAYMENTS_SETUP.md](PAYMENTS_SETUP.md) for Daraja credentials and reconciliation, and [SUPPORT_EMAIL_SETUP.md](SUPPORT_EMAIL_SETUP.md) for enquiry handling and Resend setup.
+
 ## 1. Local Setup
 
 Install dependencies and run the application:
@@ -87,6 +89,29 @@ Open Supabase SQL Editor and apply every migration exactly once, in numerical or
 6. `006_inventory_management.sql`
 7. `007_order_management.sql`
 8. `008_notification_system.sql`
+9. `009_secure_customer_activation.sql`
+10. `010_ecommerce_seo_fields.sql`
+11. `011_allow_product_deletion.sql`
+12. `012_fix_admin_rls_recursion.sql`
+13. `013_mpesa_reconciliation_and_manual_review.sql`
+14. `014_notification_reliability.sql`
+15. `015_secure_mpesa_verification.sql`
+16. `016_customer_support.sql`
+
+Migration 013 adds server-only, transactional payment initiation/settlement RPCs, STK status reconciliation tracking, receipt uniqueness and administrator-reviewed customer reference submissions. Before applying it, check existing duplicate non-null `checkout_request_id`, `merchant_request_id`, or already-successful receipt values; the unique indexes intentionally fail rather than delete or rewrite historical transactions. Apply the migration only once and reconcile any reported duplicates manually before retrying.
+
+Read-only duplicate preflight:
+
+```sql
+select checkout_request_id, count(*) from public.payments where checkout_request_id is not null group by checkout_request_id having count(*) > 1;
+select merchant_request_id, count(*) from public.payments where merchant_request_id is not null group by merchant_request_id having count(*) > 1;
+select upper(btrim(mpesa_receipt_number)), count(*) from public.payments where mpesa_receipt_number is not null and status in ('paid','successful') group by upper(btrim(mpesa_receipt_number)) having count(*) > 1;
+select order_id, count(*) from public.payments where status in ('initiating','pending','no_response') group by order_id having count(*) > 1;
+```
+
+STK Query uses the same server-side Daraja app credentials, environment, shortcode and passkey as STK Push. Configure a public HTTPS callback URL in production. Customer-submitted M-Pesa references are claims only; unless the merchant has a separately configured Safaricom transaction-verification facility, administrators must verify them against the merchant's actual M-Pesa records before approval.
+
+Migration 015 removes direct authenticated payment-table access and adds a verified-settlement constraint. Migration 016 adds the support centre, including customer enquiries, editable FAQs, category templates, and rate limiting. Follow [PAYMENTS_SETUP.md](PAYMENTS_SETUP.md) and [SUPPORT_EMAIL_SETUP.md](SUPPORT_EMAIL_SETUP.md) for the full setup and operational checklists.
 
 For a fresh database, also review `src/lib/supabase/schema.sql` as a baseline. It may differ from the migrations where migrations add newer fields. The migrations are the authoritative implementation sequence for existing deployments.
 
@@ -102,7 +127,8 @@ where table_schema = 'public'
     'profiles','categories','products','inventory','inventory_movements',
     'inventory_reservations','orders','order_items','payments','reviews',
     'addresses','notifications','customer_requests','customer_invitations',
-    'account_activity_logs','order_activity','site_configuration'
+    'account_activity_logs','order_activity','site_configuration','support_enquiries',
+    'support_enquiry_messages','support_faq_entries','support_email_templates','support_email_settings'
   )
 order by table_name;
 ```
@@ -327,55 +353,7 @@ See `SUPABASE_NOTIFICATIONS.md` for notification-specific operations.
 
 ## 11. M-Pesa Daraja Configuration
 
-### Sandbox
-
-Set:
-
-```env
-MPESA_ENV=sandbox
-MPESA_CONSUMER_KEY=
-MPESA_CONSUMER_SECRET=
-MPESA_SHORTCODE=
-MPESA_PASSKEY=
-NEXT_PUBLIC_SITE_URL=https://YOUR_PUBLIC_SANDBOX_DOMAIN
-MPESA_CALLBACK_URL=https://YOUR_PUBLIC_SANDBOX_DOMAIN/api/payments/mpesa/callback
-```
-
-Sandbox callback testing normally requires a public HTTPS tunnel or public deployment. M-Pesa callbacks cannot reliably reach `localhost`.
-
-### Production
-
-Set:
-
-```env
-MPESA_ENV=production
-NEXT_PUBLIC_SITE_URL=https://YOUR_PRODUCTION_DOMAIN
-MPESA_CALLBACK_URL=https://YOUR_PRODUCTION_DOMAIN/api/payments/mpesa/callback
-```
-
-Use production credentials from Daraja and a publicly accessible HTTPS endpoint:
-
-```text
-https://YOUR_PRODUCTION_DOMAIN/api/payments/mpesa/callback
-```
-
-There is also a legacy callback route under:
-
-```text
-/api/mpesa/callback
-```
-
-The STK Push integration sends callbacks to `MPESA_CALLBACK_URL` and defaults to `/api/payments/mpesa/callback`.
-
-### Callback Requirements
-
-- Use HTTPS in production.
-- Do not use a private IP or `localhost`.
-- Do not add query parameters unless intentionally handled.
-- Match the callback URL exactly as configured in Daraja.
-- Keep the route publicly accessible, but validate request identifiers and amounts server-side.
-- Record only trusted callback results.
-- Never treat STK Push initiation as successful payment.
+Use [PAYMENTS_SETUP.md](PAYMENTS_SETUP.md) for sandbox and production credentials, callback configuration, migration preflight, reconciliation, manual review, security requirements, and troubleshooting. The canonical callback is `/api/payments/mpesa/callback`; `/api/mpesa/callback` remains a legacy alias.
 
 ## 12. Storage and Image Configuration
 
@@ -413,6 +391,8 @@ Set `NEXT_PUBLIC_SITE_URL` to the final production origin, including HTTPS and n
 - Notification and order cron jobs scheduled.
 - M-Pesa production credentials configured.
 - Public callback URL configured and HTTPS-accessible.
+- Payment verification and support migrations through `016` applied.
+- Resend sender configured and verified if the customer support contact form is enabled.
 - Service-role key restricted to server environment variables.
 
 ## 14. Current Testing and Known Limitations

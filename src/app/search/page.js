@@ -3,7 +3,8 @@ import ProductCard from '@/components/store/ProductCard';
 import { getProducts, rankSearchResults } from '@/lib/services/product.service';
 
 export default async function SearchPage({ searchParams }) {
-    const rawQuery = String(searchParams?.q ?? '').trim();
+    const resolvedSearchParams = await searchParams;
+    const rawQuery = String(resolvedSearchParams?.q ?? '').trim();
 
     if (!rawQuery) {
         return (

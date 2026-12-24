@@ -46,11 +46,28 @@ export function verifyPasswordFlowToken(token, userId) {
 }
 
 export function getSiteUrl(request) {
-    const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL;
+    const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
     if (!configuredUrl && process.env.NODE_ENV === 'production') {
         throw new Error('NEXT_PUBLIC_SITE_URL must be configured for password emails.');
     }
-    const url = new URL(configuredUrl || new URL(request.url).origin);
+
+    let url;
+    try {
+        // Accept the common typo https//:domain and normalize it to https://domain.
+        const normalizedConfiguredUrl = configuredUrl
+            ?.replace(/^https\/\/:/i, 'https://')
+            ?.replace(/^http\/\/:/i, 'http://');
+        url = new URL(normalizedConfiguredUrl || new URL(request.url).origin);
+    } catch {
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error('NEXT_PUBLIC_SITE_URL must be a valid absolute URL.');
+        }
+        url = new URL(new URL(request.url).origin);
+    }
+
+    if (!['http:', 'https:'].includes(url.protocol)) {
+        throw new Error('Password email redirects must use HTTP or HTTPS.');
+    }
     if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') {
         throw new Error('Password email redirects must use HTTPS in production.');
     }

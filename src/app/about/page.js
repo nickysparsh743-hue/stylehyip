@@ -1,5 +1,10 @@
 import Link from 'next/link';
 import ResponsiveImage from '@/components/ui/ResponsiveImage';
+import { getStaticPageMetadata } from '@/lib/seo';
+
+export async function generateMetadata() {
+    return getStaticPageMetadata('/about', 'About us', 'Learn about Step Into Style, a Kenyan fashion store focused on everyday style and accessories.');
+}
 
 export default function AboutPage() {
     return (

@@ -10,15 +10,19 @@ export async function GET(request) {
     const url = new URL(request.url);
     const filter = url.searchParams.get('filter') || 'all';
     const type = url.searchParams.get('type') || '';
-    const search = url.searchParams.get('search')?.trim().toLowerCase() || '';
-    const limit = Math.min(Number(url.searchParams.get('limit') || 20), 100);
-    const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0);
+    const search = (url.searchParams.get('search') || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100).toLowerCase();
+    const requestedLimit = Number(url.searchParams.get('limit') || 20);
+    const requestedOffset = Number(url.searchParams.get('offset') || 0);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100) : 20;
+    const offset = Number.isFinite(requestedOffset) ? Math.max(Math.trunc(requestedOffset), 0) : 0;
+    const admin = createSupabaseAdminClient();
+    const activeExpiryFilter = `expires_at.is.null,expires_at.gt.${new Date().toISOString()}`;
 
-    let query = createSupabaseAdminClient()
+    let query = admin
         .from('notifications')
         .select('*', { count: 'exact' })
         .eq('user_id', user.id)
-        .gt('expires_at', new Date().toISOString())
+        .or(activeExpiryFilter)
         .order('created_at', { ascending: false });
 
     if (filter === 'unread') query = query.eq('is_read', false);
@@ -29,19 +33,22 @@ export async function GET(request) {
     const { data, count, error } = await query.range(offset, offset + limit - 1);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-    const admin = createSupabaseAdminClient();
-    const [{ count: unreadCount }, { count: totalCount }] = await Promise.all([
-        admin.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_read', false).gt('expires_at', new Date().toISOString()),
-        admin.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', user.id).gt('expires_at', new Date().toISOString()),
+    const [{ count: unreadCount, error: unreadError }, { count: totalCount, error: totalError }] = await Promise.all([
+        admin.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_read', false).or(activeExpiryFilter),
+        admin.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', user.id).or(activeExpiryFilter),
     ]);
+    if (unreadError || totalError) {
+        console.error('Unable to count notifications for the authenticated user.', unreadError || totalError);
+        return NextResponse.json({ error: 'Unable to load notification counts.' }, { status: 500 });
+    }
 
     return NextResponse.json({ notifications: data || [], count: count || 0, unreadCount: unreadCount || 0, totalCount: totalCount || 0 });
 }
 
 export async function PATCH(request) {
     const supabase = await createSupabaseServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const payload = await request.json().catch(() => ({}));
     const action = String(payload.action || 'read');
