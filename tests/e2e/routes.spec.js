@@ -218,3 +218,89 @@ test('private routes publish noindex metadata', async ({ page }) => {
         await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     }
 });
+
+test('checkout resumes a pending payment after refresh and stops when the payment is confirmed', async ({ page }) => {
+    const orderId = 'c0a80123-4567-489a-8abc-123456789abc';
+    let statusRequests = 0;
+    await page.route(`**/api/orders/${orderId}`, (route) => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+            order: { id: orderId, order_reference: 'SIS-12345678-TEST', status: 'pending_payment', payment_status: 'pending', total: 1200, customer_name: 'Test Customer', phone: '254712345678', delivery_address: 'Test address' },
+            items: [],
+            payments: [{ status: 'pending', amount: 1200, payer_phone: '254712345678', created_at: new Date().toISOString() }],
+        }),
+    }));
+    await page.route('**/api/mpesa/status?*', (route) => {
+        statusRequests += 1;
+        return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ success: true, status: 'successful', amount: 1200, mpesaReceiptNumber: 'QK12AB34CD', orderStatus: 'confirmed', orderPaymentStatus: 'paid', final: true }),
+        });
+    });
+
+    await page.goto(`/checkout/payment/${orderId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Payment Successful!' })).toBeVisible();
+    await expect(page.getByText('SIS-12345678-TEST')).toBeVisible();
+    await expect(page.getByText('QK12AB34CD')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View My Order' })).toHaveAttribute('href', '/orders');
+    await page.waitForTimeout(100);
+    expect(statusRequests).toBe(1);
+});
+
+test('expired frontend polling exposes safe receipt review instead of retrying an unresolved STK attempt', async ({ page }) => {
+    const orderId = 'c0a80123-4567-489a-8abc-123456789abd';
+    let statusRequests = 0;
+    let submittedBody;
+    await page.route(`**/api/orders/${orderId}`, (route) => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+            order: { id: orderId, order_reference: 'SIS-87654321-TEST', status: 'pending_payment', payment_status: 'pending', total: 1200, customer_name: 'Test Customer', phone: '254712345678', delivery_address: 'Test address' },
+            items: [],
+            payments: [{ status: 'no_response', amount: 1200, payer_phone: '254712345678', created_at: new Date(Date.now() - 3 * 60 * 1000).toISOString() }],
+        }),
+    }));
+    await page.route('**/api/mpesa/status?*', (route) => {
+        statusRequests += 1;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, status: 'no_response', final: false }) });
+    });
+    await page.route(`**/api/orders/${orderId}/manual-payment`, async (route) => {
+        submittedBody = route.request().postDataJSON();
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, status: 'awaiting_manual_verification', duplicate: false, manualReview: true }) });
+    });
+
+    await page.goto(`/checkout/payment/${orderId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Payment Confirmation Pending' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry with STK Push' })).toHaveCount(0);
+    await page.locator('#manual-mpesa-reference').fill('QK12AB34CD');
+    await page.getByRole('button', { name: 'Verify Payment' }).click();
+    await expect(page.getByText(/submitted for administrator review/)).toBeVisible();
+    expect(submittedBody.reference).toBe('QK12AB34CD');
+    expect(submittedBody).not.toHaveProperty('amount');
+    expect(statusRequests).toBe(0);
+});
+
+test('invalid M-Pesa reference displays customer guidance', async ({ page }) => {
+    const orderId = 'c0a80123-4567-489a-8abc-123456789abe';
+    await page.route(`**/api/orders/${orderId}`, (route) => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+            order: { id: orderId, order_reference: 'SIS-11111111-TEST', status: 'pending_payment', payment_status: 'unpaid', total: 1200, customer_name: 'Test Customer', phone: '254712345678', delivery_address: 'Test address' },
+            items: [],
+            payments: [],
+        }),
+    }));
+    await page.route(`**/api/orders/${orderId}/manual-payment`, (route) => route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'INVALID_REFERENCE', error: 'The reference number entered appears invalid. Please check your M-Pesa confirmation message.' }),
+    }));
+
+    await page.goto(`/checkout/payment/${orderId}`, { waitUntil: 'domcontentloaded' });
+    await page.locator('#manual-mpesa-reference').fill('bad');
+    await page.getByRole('button', { name: 'Verify Payment' }).click();
+    await expect(page.getByText('The reference number entered appears invalid. Please check your M-Pesa confirmation message.')).toBeVisible();
+});

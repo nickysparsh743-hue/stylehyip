@@ -15,7 +15,7 @@ export async function GET(request, { params }) {
         const supabase = createSupabaseAdminClient();
         const [{ data: items, error: itemsError }, { data: payments, error: paymentsError }, { data: activity, error: activityError }, { data: reviews }] = await Promise.all([
             supabase.from('order_items').select('id,product_id,product_name,quantity,unit_price,subtotal,product:products(id,name,slug,image_url)').eq('order_id', orderId).order('created_at'),
-            supabase.from('payments').select('id,status,amount,payment_method,payer_phone,phone_number,reference,manual_reference,manual_reviewed_at,mpesa_receipt_number,result_code,result_description,checkout_request_id,merchant_request_id,transaction_date,created_at,updated_at').eq('order_id', orderId).order('created_at', { ascending: false }),
+            supabase.from('payments').select('status,amount,payment_method,payer_phone,phone_number,manual_reference,manual_reviewed_at,mpesa_receipt_number,transaction_date,created_at,updated_at').eq('order_id', orderId).order('created_at', { ascending: false }),
             supabase.from('order_activity').select('*').eq('order_id', orderId).eq('is_customer_visible', true).order('created_at', { ascending: true }),
             supabase.from('reviews').select('id,rating,comment,order_item_id,status,updated_at').eq('order_id', orderId),
         ]);
@@ -24,7 +24,36 @@ export async function GET(request, { params }) {
         if (paymentsError) throw paymentsError;
         if (activityError) throw activityError;
 
-        return NextResponse.json({ success: true, order, items: items || [], payments: payments || [], activity: activity || [], reviews: reviews || [] });
+        const customerPayments = (payments || []).map((payment) => ({
+            status: payment.status,
+            amount: payment.amount,
+            payment_method: payment.payment_method,
+            payer_phone: payment.payer_phone,
+            phone_number: payment.phone_number,
+            manual_reference: payment.manual_reference,
+            manual_reviewed_at: payment.manual_reviewed_at,
+            mpesa_receipt_number: payment.mpesa_receipt_number,
+            transaction_date: payment.transaction_date,
+            created_at: payment.created_at,
+            updated_at: payment.updated_at,
+            verificationOutcome: payment.status === 'failed' && payment.manual_reference ? 'NOT_FOUND' : null,
+        }));
+        const customerOrder = {
+            id: order.id,
+            order_reference: order.order_reference,
+            status: order.status,
+            payment_status: order.payment_status,
+            total: order.total,
+            customer_name: order.customer_name,
+            phone: order.phone,
+            delivery_address: order.delivery_address,
+            created_at: order.created_at,
+            expires_at: order.expires_at,
+            paid_at: order.paid_at,
+            amount_paid: order.amount_paid,
+        };
+
+        return NextResponse.json({ success: true, order: customerOrder, items: items || [], payments: customerPayments, activity: activity || [], reviews: reviews || [] });
     } catch (error) {
         console.error('Order details lookup failed:', error);
         return NextResponse.json({ error: 'Unable to load order details.' }, { status: 500 });

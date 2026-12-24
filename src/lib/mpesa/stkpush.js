@@ -61,6 +61,7 @@ export async function initiateMpesaStkPush({
                 Authorization: `Bearer ${token}`,
                 'Content-Type': 'application/json',
             },
+            // This timeout bounds Daraja initiation only; Safaricom controls the phone prompt expiry.
             signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
                 BusinessShortCode: config.businessShortCode,

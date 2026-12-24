@@ -35,21 +35,15 @@ export async function POST(request) {
         });
         if (beginError) {
             const status = /already been paid|awaiting|expired|cancelled|not found|unresolved/i.test(beginError.message || '') ? 409 : 500;
-            return NextResponse.json({ error: beginError.message || 'Unable to reserve a payment attempt.' }, { status });
+            return NextResponse.json({ error: 'We could not start a new payment request. Check your order status or contact customer support.' }, { status });
         }
         if (!attempt?.created) {
             return NextResponse.json({
                 success: true,
-                paymentId: attempt.paymentId,
                 status: attempt.status,
-                checkoutRequestId: attempt.checkoutRequestId,
-                message: attempt.status === 'initiating'
-                    ? 'A payment request is being initiated. Wait for its status before trying again.'
-                    : attempt.status === 'no_response' && !attempt.checkoutRequestId
-                        ? 'No request ID was recorded, so we cannot query Safaricom. Do not retry; submit your receipt for administrator verification if you paid.'
-                        : 'A previous request is unresolved. We are checking with Safaricom; do not make another payment yet.',
+                message: 'Your M-Pesa payment request has been sent to your phone. Enter your M-Pesa PIN to complete the payment.',
                 retryAfterSeconds: 15,
-                manualReferenceAllowed: attempt.status === 'no_response' && !attempt.checkoutRequestId,
+                manualReferenceAllowed: ['pending', 'no_response'].includes(attempt.status),
             });
         }
 
@@ -72,10 +66,8 @@ export async function POST(request) {
 
             return NextResponse.json({
                 success: true,
-                paymentId: attempt.paymentId,
                 status: 'pending',
-                checkoutRequestId: result.checkoutRequestId,
-                message: result.customerMessage,
+                message: 'Your M-Pesa payment request has been sent to your phone. Enter your M-Pesa PIN to complete the payment.',
             });
         } catch (error) {
             const definitive = error instanceof MpesaResponseError && error.definitive;
@@ -86,27 +78,25 @@ export async function POST(request) {
             });
             if (finishError) console.error('Unable to record STK initiation outcome:', finishError.message);
             if (outcome === 'successful') {
-                return NextResponse.json({ success: true, paymentId: attempt.paymentId, status: 'successful', message: 'Safaricom verified your payment.' });
+                return NextResponse.json({ success: true, status: 'successful' });
             }
             if (definitive) {
                 return NextResponse.json({
                     success: false,
-                    paymentId: attempt.paymentId,
                     status: 'failed',
-                    error: error.message || 'Safaricom rejected the payment request. You can try again.',
+                    error: 'We could not start the M-Pesa request. Please try again or contact customer support.',
                 }, { status: 502 });
             }
             return NextResponse.json({
                 success: true,
-                paymentId: attempt.paymentId,
                 status: outcome || 'no_response',
-                message: 'We could not confirm whether Safaricom accepted the request. Do not retry yet; we will reconcile its status first.',
+                message: 'Payment confirmation is pending. Do not send another payment request; if you completed payment, you can submit your transaction reference for review.',
                 retryAfterSeconds: 15,
-                manualReferenceAllowed: outcome === 'no_response',
+                manualReferenceAllowed: true,
             }, { status: 202 });
         }
     } catch (error) {
         console.error('M-Pesa payment initiation failed:', error);
-        return NextResponse.json({ error: error.message || 'Unable to start M-Pesa payment.' }, { status: 500 });
+        return NextResponse.json({ error: 'We are temporarily unable to start M-Pesa payment. Please try again shortly or contact customer support.' }, { status: 500 });
     }
 }

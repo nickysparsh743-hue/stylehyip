@@ -155,3 +155,36 @@ test('a callback can reconcile a late success after an earlier unsuccessful call
     assert.equal(response.status, 'successful');
     assert.equal(state.order.payment_status, 'paid');
 });
+
+test('a successful query missing amount or receipt remains unresolved and does not settle', async () => {
+    const { response, state } = await run(queryResult('0', { amount: null, receipt: null }));
+    assert.equal(response.status, 'no_response');
+    assert.equal(response.final, false);
+    assert.equal(response.manualReferenceAllowed, true);
+    assert.equal(state.payment.status, 'no_response');
+    assert.equal(state.order.payment_status, 'pending');
+    assert.equal(state.completeCalls, 0);
+});
+
+test('successful callback metadata supplies the receipt and amount when STK Query omits them', async () => {
+    const callback = {
+        Body: {
+            stkCallback: {
+                CheckoutRequestID: initialPayment().checkout_request_id,
+                ResultCode: 0,
+                CallbackMetadata: {
+                    Item: [
+                        { Name: 'Amount', Value: 1000 },
+                        { Name: 'MpesaReceiptNumber', Value: 'QK12AB34CD' },
+                        { Name: 'TransactionDate', Value: '20261220130500' },
+                    ]
+                },
+            },
+        },
+    };
+    const { response, state } = await run(queryResult('0', { amount: null, receipt: null }), { callback });
+    assert.equal(response.status, 'successful');
+    assert.equal(state.order.payment_status, 'paid');
+    assert.equal(state.payment.mpesa_receipt_number, 'QK12AB34CD');
+    assert.equal(state.completeCalls, 1);
+});

@@ -2,23 +2,31 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { formatCurrency } from '@/lib/store-data';
 import { trackEcommerceEvent } from '@/lib/analytics';
 import OrderProgress from '@/components/orders/OrderProgress';
+import { CUSTOMER_PAYMENT_POLL_LIMIT_MS, getCustomerPaymentMessage, getManualVerificationMessage, getPaymentPollDelay, hasPaymentPollingExpired } from '@/lib/mpesa/customer-payment';
 
 export default function PaymentPage() {
     const { orderId } = useParams();
-    const router = useRouter();
     const [order, setOrder] = useState(null);
     const [items, setItems] = useState([]);
     const [payerPhone, setPayerPhone] = useState('');
-    const [paymentId, setPaymentId] = useState(null);
     const [status, setStatus] = useState('idle');
+    const [pollingEnabled, setPollingEnabled] = useState(false);
+    const [paymentCreatedAt, setPaymentCreatedAt] = useState(null);
+    const [isChecking, setIsChecking] = useState(false);
     const [mpesaReceipt, setMpesaReceipt] = useState('');
+    const [paymentWasManuallyVerified, setPaymentWasManuallyVerified] = useState(false);
     const [error, setError] = useState('');
+    const [manualMessage, setManualMessage] = useState('');
     const [manualReferenceAllowed, setManualReferenceAllowed] = useState(false);
     const purchaseTracked = useRef(false);
+    const feedbackState = status === 'pending' && isChecking ? 'processing' : status;
+    const paymentMessage = status === 'idle'
+        ? { title: 'Pay securely with M-Pesa', message: 'Your order has been received. Send a payment request to the M-Pesa number you want to use.' }
+        : getCustomerPaymentMessage(feedbackState);
 
     useEffect(() => {
         if (status !== 'success' || !order || purchaseTracked.current) return;
@@ -45,15 +53,23 @@ export default function PaymentPage() {
                 setItems(data.items);
                 setPayerPhone((current) => current || data.order.phone || '');
                 if (data.order.payment_status === 'paid') {
+                    setPollingEnabled(false);
                     setStatus('success');
                     const paidPayment = (data.payments || []).find((payment) => payment.status === 'successful' || payment.status === 'paid');
                     setMpesaReceipt(paidPayment?.mpesa_receipt_number || '');
+                    setPaymentWasManuallyVerified(Boolean(paidPayment?.manual_reference));
+                } else if (data.order.payment_status === 'awaiting_manual_verification') {
+                    setPollingEnabled(false);
+                    setStatus('awaiting_manual_verification');
+                    setManualReferenceAllowed(true);
                 } else {
                     const activePayment = (data.payments || []).find((payment) => ['initiating', 'pending', 'no_response'].includes(payment.status));
                     if (activePayment) {
-                        setPaymentId(activePayment.id);
-                        setStatus(activePayment.status);
-                        setManualReferenceAllowed(activePayment.status === 'no_response' && !activePayment.checkout_request_id);
+                        setPaymentCreatedAt(activePayment.created_at);
+                        const pollingExpired = hasPaymentPollingExpired(activePayment.created_at);
+                        setStatus(pollingExpired ? 'confirmation_pending' : activePayment.status);
+                        setPollingEnabled(!pollingExpired);
+                        setManualReferenceAllowed(activePayment.status === 'no_response');
                         setPayerPhone((current) => current || activePayment.payer_phone || activePayment.phone_number || data.order.phone || '');
                     } else if ((data.payments || []).some((payment) => payment.status === 'awaiting_manual_verification')) {
                         setStatus('awaiting_manual_verification');
@@ -63,6 +79,8 @@ export default function PaymentPage() {
                         setStatus('cancelled');
                     } else if ((data.payments || []).some((payment) => payment.status === 'failed')) {
                         setStatus('failed');
+                        const rejectedReference = (data.payments || []).find((payment) => payment.verificationOutcome === 'NOT_FOUND');
+                        if (rejectedReference) setManualMessage(getManualVerificationMessage('NOT_FOUND'));
                     }
                 }
             } catch (loadError) {
@@ -75,23 +93,33 @@ export default function PaymentPage() {
     }, [orderId]);
 
     useEffect(() => {
-        if (!['initiating', 'pending', 'no_response', 'awaiting_manual_verification'].includes(status)) return undefined;
+        if (!pollingEnabled) return undefined;
 
         let active = true;
         let timer;
+        let attempts = 0;
 
         async function poll() {
+            if (paymentCreatedAt && hasPaymentPollingExpired(paymentCreatedAt)) {
+                setStatus('confirmation_pending');
+                setManualReferenceAllowed(true);
+                setIsChecking(false);
+                setPollingEnabled(false);
+                return;
+            }
+            setIsChecking(true);
             try {
                 const query = new URLSearchParams({ orderId });
-                if (paymentId) query.set('paymentId', paymentId);
                 const response = await fetch(`/api/mpesa/status?${query}`, { cache: 'no-store' });
                 const data = await response.json();
                 if (!active) return;
-                if (!response.ok) throw new Error(data.error || 'Unable to reconcile payment status.');
+                setIsChecking(false);
+                if (!response.ok) throw new Error('Payment status is temporarily unavailable.');
                 if (data.status === 'unknown' && data.final) {
                     setStatus('failed');
                     setManualReferenceAllowed(false);
-                    setError('No payment attempt was recorded. It is safe to try again.');
+                    setError('No payment request was found. You can safely try again.');
+                    setPollingEnabled(false);
                     return;
                 }
 
@@ -99,27 +127,51 @@ export default function PaymentPage() {
                     setStatus('success');
                     setMpesaReceipt(data.mpesaReceiptNumber || '');
                     setOrder((current) => current ? { ...current, status: data.orderStatus || 'confirmed', payment_status: 'paid' } : current);
+                    setPollingEnabled(false);
+                    return;
+                }
+                if (data.status === 'awaiting_manual_verification') {
+                    setStatus('awaiting_manual_verification');
+                    setManualReferenceAllowed(true);
+                    setOrder((current) => current ? { ...current, payment_status: 'awaiting_manual_verification' } : current);
+                    setPollingEnabled(false);
                     return;
                 }
                 if (['failed', 'cancelled', 'timeout'].includes(data.status)) {
                     setStatus(data.status);
+                    setPollingEnabled(false);
                     return;
                 }
-                setStatus(['initiating', 'no_response', 'awaiting_manual_verification'].includes(data.status) ? data.status : 'pending');
+                setStatus(['initiating', 'no_response'].includes(data.status) ? data.status : 'pending');
+                setPaymentCreatedAt((current) => current || data.createdAt || new Date().toISOString());
                 setManualReferenceAllowed(data.manualReferenceAllowed === true);
-                setError(data.resultDescription || 'Safaricom has not returned a final result yet.');
-                timer = setTimeout(poll, Math.max(5, Number(data.retryAfterSeconds) || (data.status === 'awaiting_manual_verification' ? 30 : 15)) * 1000);
+                setError('');
+                attempts += 1;
+                const serverDelay = Math.max(0, Number(data.retryAfterSeconds) || 0) * 1000;
+                timer = setTimeout(poll, Math.max(getPaymentPollDelay(attempts), serverDelay));
             } catch {
-                if (active) timer = setTimeout(poll, 15000);
+                if (active) {
+                    setIsChecking(false);
+                    attempts += 1;
+                    timer = setTimeout(poll, getPaymentPollDelay(attempts));
+                }
             }
         }
 
         poll();
+        const expiryTimer = paymentCreatedAt ? setTimeout(() => {
+            if (!active) return;
+            setStatus('confirmation_pending');
+            setManualReferenceAllowed(true);
+            setIsChecking(false);
+            setPollingEnabled(false);
+        }, Math.max(0, new Date(paymentCreatedAt).getTime() + CUSTOMER_PAYMENT_POLL_LIMIT_MS - Date.now())) : null;
         return () => {
             active = false;
             if (timer) clearTimeout(timer);
+            if (expiryTimer) clearTimeout(expiryTimer);
         };
-    }, [paymentId, status, orderId]);
+    }, [pollingEnabled, orderId, paymentCreatedAt]);
 
     const sendPaymentRequest = async (event) => {
         event.preventDefault();
@@ -135,20 +187,21 @@ export default function PaymentPage() {
             const data = await response.json();
             if (!response.ok || !data.success) {
                 const requestError = new Error(data.error || 'Unable to send the payment request.');
-                requestError.paymentId = data.paymentId || null;
                 requestError.status = ['failed', 'cancelled', 'timeout'].includes(data.status) ? data.status : 'no_response';
-                requestError.manualReferenceAllowed = data.manualReferenceAllowed === true;
                 throw requestError;
             }
-            setPaymentId(data.paymentId);
+            setPaymentCreatedAt(new Date().toISOString());
             setStatus(data.status === 'initiating' || data.status === 'no_response' ? data.status : 'pending');
             setManualReferenceAllowed(data.manualReferenceAllowed === true);
-            setError(data.message || '');
+            setPollingEnabled(true);
+            setError('');
         } catch (paymentError) {
             setError(paymentError.message);
-            setPaymentId(paymentError.paymentId || null);
             setStatus(paymentError.status || 'no_response');
-            setManualReferenceAllowed(paymentError.manualReferenceAllowed === true);
+            setManualReferenceAllowed(false);
+            const unresolved = (paymentError.status || 'no_response') === 'no_response';
+            if (unresolved) setPaymentCreatedAt((current) => current || new Date().toISOString());
+            setPollingEnabled(unresolved);
         }
     };
 
@@ -170,16 +223,21 @@ export default function PaymentPage() {
             <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8">
                 <div className="rounded-[2rem] border border-emerald-200 bg-white p-8 shadow-sm">
                     <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-600">Payment successful</p>
-                    <h1 className="mt-2 text-3xl font-semibold text-stone-900">Payment received successfully</h1>
-                    <p className="mt-3 text-stone-600">{['cancelled', 'refunded'].includes(order.status) ? 'A payment was verified after this order was closed. Our team will contact you about the next steps.' : 'Your payment is confirmed and your order is confirmed. We will update you as it moves through fulfillment.'}</p>
+                    <h1 className="mt-2 text-3xl font-semibold text-stone-900">{paymentWasManuallyVerified ? 'Payment Verified!' : getCustomerPaymentMessage('successful').title}</h1>
+                    <p className="mt-3 text-stone-600">{paymentWasManuallyVerified && !['cancelled', 'refunded'].includes(order.status)
+                        ? 'Payment Verified! Your order has been confirmed successfully.'
+                        : ['cancelled', 'refunded'].includes(order.status)
+                            ? 'Your payment has been received and verified. Our team will contact you about the next steps.'
+                            : getCustomerPaymentMessage('successful').message}</p>
                     <div className="mt-6 grid gap-4 rounded-2xl bg-stone-50 p-5 text-sm text-stone-700 sm:grid-cols-2">
                         <p><span className="font-semibold text-stone-900">Order:</span> {order.order_reference}</p>
                         <p><span className="font-semibold text-stone-900">Amount:</span> KES {Number(order.total).toLocaleString('en-KE')}</p>
-                        <p><span className="font-semibold text-stone-900">M-Pesa receipt:</span> {mpesaReceipt || 'Confirming'}</p>
-                        <p><span className="font-semibold text-stone-900">Status:</span> {order.status === 'confirmed' ? 'Order confirmed' : order.status}</p>
+                        <p><span className="font-semibold text-stone-900">M-Pesa receipt:</span> {mpesaReceipt || 'Not available'}</p>
+                        <p><span className="font-semibold text-stone-900">Payment status:</span> Paid</p>
+                        <p><span className="font-semibold text-stone-900">Order status:</span> {order.status === 'confirmed' ? 'Confirmed' : order.status}</p>
                     </div>
                     <OrderProgress order={order} />
-                    <Link href="/products" className="mt-6 inline-flex rounded-full bg-stone-900 px-5 py-3 text-sm font-semibold text-white">Continue shopping</Link>
+                    <Link href="/orders" className="mt-6 inline-flex rounded-full bg-stone-900 px-5 py-3 text-sm font-semibold text-white">View My Order</Link>
                 </div>
             </div>
         );
@@ -197,42 +255,50 @@ export default function PaymentPage() {
 
             <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
                 <div className="rounded-[1.5rem] border border-stone-200 bg-white p-6 shadow-sm">
-                    <p className="text-sm font-semibold uppercase tracking-[0.2em] text-stone-500">Complete Your Payment</p>
-                    <h1 className="mt-2 text-3xl font-semibold text-stone-900">Pay securely with M-Pesa</h1>
-                    <p className="mt-3 text-sm leading-7 text-stone-600">Your order has been received. Send a payment request to the M-Pesa number you want to use.</p>
+                    <p className="text-sm font-semibold uppercase tracking-[0.2em] text-stone-500">M-Pesa Checkout</p>
+                    <h1 className="mt-2 text-3xl font-semibold text-stone-900">{paymentMessage.title}</h1>
+                    <p className="mt-3 text-sm leading-7 text-stone-600">{paymentMessage.message}</p>
 
                     {status === 'initiating' ? (
                         <div role="status" className="mt-8 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm text-sky-800">
-                            <p className="font-semibold">Initiating payment</p>
-                            <p className="mt-2">We are contacting Safaricom and recording this request. Please do not start another payment while this is in progress.</p>
+                            <p className="font-semibold">{getCustomerPaymentMessage('waiting').title}</p>
+                            <p className="mt-2">{getCustomerPaymentMessage('waiting').message}</p>
                         </div>
                     ) : null}
 
                     {status === 'pending' ? (
                         <div className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
-                            <p className="font-semibold">Awaiting Payment</p>
-                            <p className="mt-2">Check the phone shown below, enter your M-Pesa PIN, and wait here for Safaricom confirmation. Do not pay again while this request is unresolved.</p>
+                            <p className="font-semibold">{isChecking ? getCustomerPaymentMessage('processing').title : getCustomerPaymentMessage('waiting').title}</p>
+                            <p className="mt-2">{isChecking ? getCustomerPaymentMessage('processing').message : getCustomerPaymentMessage('waiting').message}</p>
                         </div>
                     ) : null}
 
                     {status === 'no_response' ? (
                         <div role="status" className="mt-8 rounded-2xl border border-orange-200 bg-orange-50 p-5 text-sm text-orange-800">
-                            <p className="font-semibold">No response yet — payment not confirmed</p>
-                            <p className="mt-2">{manualReferenceAllowed ? 'No Safaricom request ID was recorded, so the request cannot be queried. Do not send another payment. If you paid, submit the receipt below for manual verification.' : 'Safaricom has not returned a final result. We are checking the stored request with Safaricom. Do not retry or submit the same payment again; this state is not proof of failure.'}</p>
+                            <p className="font-semibold">{getCustomerPaymentMessage('pending').title}</p>
+                            <p className="mt-2">{getCustomerPaymentMessage('pending').message}</p>
                         </div>
                     ) : null}
 
                     {status === 'awaiting_manual_verification' ? (
                         <div role="status" className="mt-8 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-sm text-indigo-800">
-                            <p className="font-semibold">Reference awaiting verification</p>
-                            <p className="mt-2">Your M-Pesa receipt is a payment claim, not confirmation. An administrator must verify it against merchant records. We will notify you after review.</p>
+                            <p className="font-semibold">{getCustomerPaymentMessage('pending').title}</p>
+                            <p className="mt-2">{getCustomerPaymentMessage('pending').message}</p>
+                            <p className="mt-2">{manualMessage || 'Your reference is in the administrator review queue. It is not marked paid until verified against merchant records.'}</p>
+                        </div>
+                    ) : null}
+
+                    {status === 'confirmation_pending' ? (
+                        <div role="status" className="mt-8 rounded-2xl border border-orange-200 bg-orange-50 p-5 text-sm text-orange-800">
+                            <p className="font-semibold">{getCustomerPaymentMessage('pending').title}</p>
+                            <p className="mt-2">{getCustomerPaymentMessage('pending').message}</p>
                         </div>
                     ) : null}
 
                     {['failed', 'cancelled', 'timeout'].includes(status) ? (
                         <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-                            <p className="font-semibold">{status === 'cancelled' ? 'Payment Cancelled' : status === 'timeout' ? 'Safaricom Timeout' : 'Payment Failed'}</p>
-                            <p className="mt-2">{error || (status === 'timeout' ? 'Safaricom confirmed that this request timed out. You may retry or submit your M-Pesa receipt for manual review.' : 'Safaricom confirmed that this payment did not complete. You may retry or submit your M-Pesa receipt for manual review.')}</p>
+                            <p className="font-semibold">{status === 'cancelled' ? getCustomerPaymentMessage('cancelled').title : getCustomerPaymentMessage('pending').title}</p>
+                            <p className="mt-2">{status === 'cancelled' ? getCustomerPaymentMessage('cancelled').message : getCustomerPaymentMessage('pending').message}</p>
                         </div>
                     ) : null}
 
@@ -248,29 +314,37 @@ export default function PaymentPage() {
                         </form>
                     ) : null}
 
-                    {order.payment_status !== 'paid' && (['idle', 'failed', 'cancelled', 'timeout'].includes(status) || (status === 'no_response' && manualReferenceAllowed)) ? (
+                    {order.payment_status !== 'paid' && (['idle', 'failed', 'cancelled', 'timeout', 'confirmation_pending'].includes(status) || (status === 'no_response' && manualReferenceAllowed)) ? (
                         <form onSubmit={async (event) => {
                             event.preventDefault();
                             setError('');
+                            setManualMessage('');
                             try {
                                 const response = await fetch(`/api/orders/${orderId}/manual-payment`, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ reference: event.currentTarget.reference.value, amount: order.total, phone: payerPhone }),
+                                    body: JSON.stringify({ reference: new FormData(event.currentTarget).get('reference'), phone: payerPhone }),
                                 });
                                 const result = await response.json();
-                                if (!response.ok) throw new Error(result.error || 'Unable to submit your M-Pesa reference.');
+                                if (!response.ok) {
+                                    setManualMessage(getManualVerificationMessage(result.code));
+                                    return;
+                                }
                                 setStatus('awaiting_manual_verification');
-                                setPaymentId(result.paymentId);
-                            } catch (submitError) {
-                                setError(submitError.message);
+                                setManualReferenceAllowed(true);
+                                setPollingEnabled(false);
+                                setOrder((current) => current ? { ...current, payment_status: 'awaiting_manual_verification' } : current);
+                                setManualMessage('Your reference has been submitted for administrator review. We will update your order after verification.');
+                            } catch {
+                                setManualMessage(getManualVerificationMessage('TEMPORARY_FAILURE'));
                             }
                         }} className="mt-6 space-y-3 rounded-2xl border border-stone-200 p-4">
-                            <p className="font-semibold text-stone-800">Already paid? Submit your M-Pesa receipt</p>
-                            <p className="text-sm text-stone-600">This does not mark your order as paid. We will verify the receipt against merchant records before confirming.</p>
-                            <label className="block text-sm font-medium text-stone-700" htmlFor="manual-mpesa-reference">M-Pesa receipt code</label>
-                            <input id="manual-mpesa-reference" name="reference" required minLength={8} maxLength={12} pattern="[A-Za-z0-9]{8,12}" className="w-full rounded-xl border border-stone-300 px-4 py-3 uppercase" placeholder="e.g. QK12AB34CD" />
-                            <button type="submit" className="w-full rounded-full border border-stone-400 px-5 py-3 text-sm font-semibold text-stone-800">Submit for verification</button>
+                            <p className="font-semibold text-stone-800">Verify Your M-Pesa Payment</p>
+                            <p className="text-sm text-stone-600">Enter the receipt from your Safaricom confirmation SMS. The reference will be checked against merchant records before the order is confirmed.</p>
+                            <label className="block text-sm font-medium text-stone-700" htmlFor="manual-mpesa-reference">M-Pesa Transaction Reference</label>
+                            <input id="manual-mpesa-reference" name="reference" required title="Enter the M-Pesa receipt number from your confirmation message." className="w-full rounded-xl border border-stone-300 px-4 py-3 uppercase" placeholder="Enter your M-Pesa receipt number." />
+                            <button type="submit" className="w-full rounded-full border border-stone-400 px-5 py-3 text-sm font-semibold text-stone-800">Verify Payment</button>
+                            {manualMessage ? <p role="status" className="text-sm text-stone-700">{manualMessage}</p> : null}
                         </form>
                     ) : null}
                     {error && ['idle', 'failed', 'cancelled', 'timeout'].includes(status) ? <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p> : null}

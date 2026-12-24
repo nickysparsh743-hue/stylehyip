@@ -152,25 +152,40 @@ export async function reconcilePayment({ paymentId, orderId, callback = null }, 
             };
         }
 
-        if (queried.status === 'successful' && queried.amount !== null && queried.amount !== Number(payment.amount)) {
+        const metadata = callback ? callbackMetadata(callback) : {};
+        const verifiedAmount = queried.amount ?? metadata.amount ?? null;
+        const verifiedReceipt = queried.receipt || metadata.receipt || null;
+        if (queried.status === 'successful' && verifiedAmount !== null && verifiedAmount !== Number(payment.amount)) {
             throw new Error('Safaricom amount does not match the stored payment attempt.');
         }
-        if (queried.status === 'successful' && callback) {
-            const callbackValues = callbackMetadata(callback);
-            if (callbackValues.amount !== null && callbackValues.amount !== Number(payment.amount)) {
-                throw new Error('Callback amount does not match the stored payment attempt.');
-            }
+        if (queried.status === 'successful' && (!Number.isSafeInteger(verifiedAmount) || !verifiedReceipt)) {
+            const { error: finishError } = await supabase.rpc('finish_mpesa_initiation', {
+                p_payment_id: payment.id,
+                p_definitive_failure: false,
+                p_result_description: 'Safaricom reported success without the amount or M-Pesa receipt required to confirm settlement.',
+            });
+            if (finishError) throw finishError;
+            return {
+                paymentId: payment.id,
+                orderId: order.id,
+                status: 'no_response',
+                resultCode: queried.resultCode,
+                resultDescription: 'Payment details are still being verified. You can submit your transaction reference for administrator review.',
+                orderStatus: order.status,
+                final: false,
+                manualReferenceAllowed: true,
+                retryAfterSeconds: 30,
+            };
         }
 
-        const metadata = callback ? callbackMetadata(callback) : {};
         const settlement = await supabase.rpc('complete_mpesa_payment_attempt', {
             p_payment_id: payment.id,
             p_checkout_request_id: queried.checkoutRequestId,
             p_merchant_request_id: queried.merchantRequestId,
             p_result_code: queried.resultCode,
             p_result_description: queried.resultDescription || 'Verified by Safaricom STK Query.',
-            p_amount: queried.amount ?? metadata.amount ?? null,
-            p_receipt: queried.receipt || metadata.receipt || null,
+            p_amount: verifiedAmount,
+            p_receipt: verifiedReceipt,
             p_phone: queried.phone || metadata.phone || payment.payer_phone || null,
             p_transaction_date: queried.transactionDate || metadata.transactionDate || null,
             p_source: 'query',
@@ -184,7 +199,8 @@ export async function reconcilePayment({ paymentId, orderId, callback = null }, 
             resultCode: queried.resultCode,
             resultDescription: queried.resultDescription,
             mpesaReceiptNumber: queried.receipt || metadata.receipt || payment.mpesa_receipt_number,
-            orderStatus: settlement.data?.status === 'successful' ? 'confirmed' : order.status,
+            orderStatus: settlement.data?.orderStatus
+                || (settlement.data?.latePayment || settlement.data?.duplicateOrderPayment ? order.status : settlement.data?.status === 'successful' ? 'confirmed' : order.status),
             final: settlement.data?.status !== 'no_response',
             retryAfterSeconds: settlement.data?.status === 'no_response' ? 15 : null,
         };
