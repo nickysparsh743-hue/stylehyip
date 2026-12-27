@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import { buildShareMessage, copyTextToClipboard, createShareUrl, openShareWindow } from '@/lib/share';
-import { FaFacebook, FaWhatsapp, FaCopy } from 'react-icons/fa';
+import { Copy, Share2 } from 'lucide-react';
+import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 
 export default function ShareButton({ type, title, slug }) {
     const { push } = useToast();
@@ -55,27 +56,21 @@ export default function ShareButton({ type, title, slug }) {
                 aria-expanded={isOpen}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-sm transition hover:bg-stone-50 focus:outline-none focus:ring-2 focus:ring-stone-400"
             >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M8.5 13.5 15.5 9" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M8.5 10.5 15.5 15" strokeLinecap="round" strokeLinejoin="round" />
-                    <circle cx="6" cy="12" r="2.5" />
-                    <circle cx="18" cy="8" r="2.5" />
-                    <circle cx="18" cy="16" r="2.5" />
-                </svg>
+                <Share2 size={16} strokeWidth={1.75} className="text-[#171717]" aria-hidden="true" />
             </button>
 
             {!supportsNativeShare && isOpen ? (
                 <div className="absolute right-0 z-20 mt-2 w-44 rounded-2xl border border-stone-200 bg-white p-2 shadow-lg" role="menu">
                     <button type="button" onClick={handleCopyLink} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-stone-700 transition hover:bg-stone-50" role="menuitem">
-                        <FaCopy />
+                        <Copy size={18} strokeWidth={1.75} className="text-[#171717]" aria-hidden="true" />
                         <span>Copy Link</span>
                     </button>
                     <button type="button" onClick={handleWhatsApp} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-stone-700 transition hover:bg-stone-50" role="menuitem">
-                        <FaWhatsapp />
+                        <FaWhatsapp className="h-[18px] w-[18px] text-[#25D366]" aria-hidden="true" />
                         <span>WhatsApp</span>
                     </button>
                     <button type="button" onClick={handleFacebook} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-stone-700 transition hover:bg-stone-50" role="menuitem">
-                        <FaFacebook />
+                        <FaFacebook className="h-[18px] w-[18px] text-[#1877F2]" aria-hidden="true" />
                         <span>Facebook</span>
                     </button>
                 </div>

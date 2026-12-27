@@ -2,25 +2,46 @@ import Link from 'next/link';
 import ResponsiveImage from '@/components/ui/ResponsiveImage';
 import ProductCard from '@/components/store/ProductCard';
 import CategoryCard from '@/components/store/CategoryCard';
+import FaqAccordion from '@/components/shared/FaqAccordion';
 import { getCategories } from '@/lib/services/category.service';
 import { getProducts } from '@/lib/services/product.service';
 import { getPublicSiteSettings } from '@/lib/services/site-settings.service';
+import { getPublicSupportFaqs } from '@/lib/services/support.service';
+import { absoluteUrl, getSiteOrigin } from '@/lib/seo';
+import { CreditCard, MessageCircle, RotateCcw, Truck } from 'lucide-react';
+
+export async function generateMetadata() {
+  const settings = await getPublicSiteSettings();
+  const origin = getSiteOrigin(settings);
+  const title = settings.seo.title || settings.general.storeName;
+  const description = settings.seo.description || settings.general.description;
+  const image = settings.seo.ogImage ? absoluteUrl(settings.seo.ogImage, origin) : undefined;
+  return {
+    title: { absolute: title }, description,
+    alternates: { canonical: origin },
+    openGraph: { type: 'website', title: settings.seo.ogTitle || title, description: settings.seo.ogDescription || description, url: origin, images: image ? [{ url: image, alt: settings.general.storeName }] : undefined },
+    twitter: { card: settings.seo.twitterCard || 'summary_large_image', title: settings.seo.ogTitle || title, description: settings.seo.ogDescription || description, images: image ? [image] : undefined },
+    robots: { index: settings.seo.robotsIndex !== false, follow: settings.seo.robotsFollow !== false },
+  };
+}
 
 const featureItems = [
-  { icon: '💳', title: 'M-Pesa Accepted', text: 'Fast, secure payments across Kenya.' },
-  { icon: '🚚', title: 'Nationwide Delivery', text: 'Reach anywhere in 1-3 days.' },
-  { icon: '💬', title: 'WhatsApp Support', text: 'Chat with our style team instantly.' },
-  { icon: '↺', title: 'Easy Returns', text: '7-day return policy on every order.' },
+  { Icon: CreditCard, title: 'M-Pesa Accepted', text: 'Fast, secure payments across Kenya.' },
+  { Icon: Truck, title: 'Nationwide Delivery', text: 'Reach anywhere in 1-3 days.' },
+  { Icon: MessageCircle, title: 'WhatsApp Support', text: 'Chat with our style team instantly.' },
+  { Icon: RotateCcw, title: 'Easy Returns', text: '7-day return policy on every order.' },
 ];
 
 export default async function HomePage() {
-  const [categories, featuredProducts, newArrivals, siteSettings] = await Promise.all([
+  const [categories, featuredProducts, newArrivals, siteSettings, faqs] = await Promise.all([
     getCategories(),
     getProducts({ featured: true, limit: 10 }),
     getProducts({ limit: 10 }),
     getPublicSiteSettings(),
+    getPublicSupportFaqs().catch(() => []),
   ]);
   const homepage = siteSettings.homepage;
+  const homepageFaqs = faqs.slice(0, 6);
 
   return (
     <div className="bg-white">
@@ -60,7 +81,7 @@ export default async function HomePage() {
           <div className="overflow-hidden rounded-[1.5rem] border border-stone-200 bg-stone-50 p-2 shadow-sm sm:rounded-[2rem] sm:p-4">
             <ResponsiveImage
               src={homepage.heroBackgroundImage || 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1200&q=80'}
-              alt="Fashion showcase"
+              alt={`${homepage.heroHeading} — fashion collection`}
               width={1200}
               height={900}
               priority
@@ -77,7 +98,7 @@ export default async function HomePage() {
               key={item.title}
               className="rounded-[1rem] border border-stone-200 bg-stone-50 p-3 shadow-sm sm:rounded-[1.25rem] sm:p-5"
             >
-              <div className="text-xl sm:text-2xl">{item.icon}</div>
+              <item.Icon size={22} strokeWidth={1.75} className="text-[#C8A24C]" aria-hidden="true" />
               <div className="mt-2 sm:mt-3">
                 <strong className="text-sm text-stone-900 sm:text-base">
                   {item.title}
@@ -167,7 +188,7 @@ export default async function HomePage() {
             <div className="overflow-hidden rounded-[1.5rem]">
               <ResponsiveImage
                 src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=80"
-                alt="New arrivals"
+                alt={`New fashion arrivals from ${siteSettings.general.storeName}`}
                 width={1200}
                 height={800}
                 className="h-[260px] w-full rounded-[1.5rem] object-cover"
@@ -177,11 +198,23 @@ export default async function HomePage() {
         </section>
       )}
 
+      {homepageFaqs.length > 0 && (
+        <section aria-labelledby="homepage-faq-heading" className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+          <div className="mb-6 text-center">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-700">Here to help</p>
+            <h2 id="homepage-faq-heading" className="mt-2 text-2xl font-semibold text-stone-900 sm:text-3xl">Frequently asked questions</h2>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-stone-600 sm:text-base">Quick answers about orders, payment, delivery, products, and shopping with us.</p>
+          </div>
+          <FaqAccordion faqs={homepageFaqs} idPrefix="home-faq" />
+          <div className="mt-6 text-center"><Link href="/faqs" className="inline-flex min-h-11 items-center rounded-full border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 transition hover:border-stone-900 hover:bg-stone-50">View all FAQs</Link></div>
+        </section>
+      )}
+
       {homepage.promotionalBannerImage && (
         <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
           <ResponsiveImage
             src={homepage.promotionalBannerImage}
-            alt="Promotional banner"
+            alt={homepage.announcementText ? `Promotion: ${homepage.announcementText}` : `${homepage.heroHeading} promotional banner`}
             width={1600}
             height={500}
             className="h-32 w-full rounded-2xl object-cover sm:h-52"

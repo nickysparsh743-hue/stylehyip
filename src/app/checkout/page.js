@@ -52,7 +52,7 @@ export default function CheckoutPage() {
             });
 
             const message = [
-                'Hello Step Into Style! 👋',
+                'Hello Step Into Style!',
                 'I would like to make an order inquiry.',
                 '',
                 'CUSTOMER DETAILS',
@@ -66,7 +66,7 @@ export default function CheckoutPage() {
                 '',
                 `TOTAL: KES ${Number(subtotal).toLocaleString('en-KE')}`,
                 '',
-                'Please confirm availability, delivery, and payment options. Thank you! 😊',
+                'Please confirm availability, delivery, and payment options. Thank you!',
             ].filter((line) => line !== null).join('\n');
 
             window.open(`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');

@@ -11,6 +11,7 @@
   --danger: #8B0000;
   --success: #00A86B;
   --border: #E3E2DE;
+  --mobile-bottom-nav-height: calc(4.25rem + env(safe-area-inset-bottom, 0px));
   --font-sans: var(--font-inter);
   --font-headings: var(--font-poppins);
 }
