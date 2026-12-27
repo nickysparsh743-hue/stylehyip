@@ -11,6 +11,15 @@ export const DEFAULT_SITE_SETTINGS = {
         currency: 'KES',
         timeZone: 'Africa/Nairobi',
     },
+    about: {
+        published: false,
+        eyebrow: '',
+        title: '',
+        intro: '',
+        content: '',
+        image: '',
+        imageAlt: '',
+    },
     contact: {
         businessEmail: 'hello@stepintostyle.co.ke',
         supportEmail: 'hello@stepintostyle.co.ke',
