@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
 
 export const config = {
-    matcher: ['/admin/:path*', '/profile/:path*', '/orders/:path*', '/api/admin/:path*'],
+    matcher: ['/admin/:path*', '/profile', '/profile/:path*', '/orders', '/orders/:path*', '/api/admin/:path*'],
 };
 
 export async function proxy(request) {
@@ -10,7 +10,7 @@ export async function proxy(request) {
     const response = NextResponse.next({ request: { headers: request.headers } });
     const supabase = createServerClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
         {
             cookies: {
                 getAll() {

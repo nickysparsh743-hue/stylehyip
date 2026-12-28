@@ -8,23 +8,32 @@ export default function ShopPage() {
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
 
     useEffect(() => {
         async function loadData() {
             setIsLoading(true);
-            const [productsResponse, categoriesResponse] = await Promise.all([
-                fetch('/api/products'),
-                fetch('/api/categories'),
-            ]);
+            setLoadError('');
+            try {
+                const [productsResponse, categoriesResponse] = await Promise.all([
+                    fetch('/api/products'),
+                    fetch('/api/categories'),
+                ]);
+                const [productPayload, categoryPayload] = await Promise.all([
+                    productsResponse.json(),
+                    categoriesResponse.json(),
+                ]);
 
-            if (productsResponse.ok) {
-                const payload = await productsResponse.json();
-                setProducts(payload);
-            }
+                if (!productsResponse.ok) throw new Error(productPayload.error || 'Unable to load products.');
+                if (!categoriesResponse.ok) throw new Error(categoryPayload.error || 'Unable to load categories.');
+                if (!Array.isArray(productPayload) || !Array.isArray(categoryPayload)) {
+                    throw new Error('The store returned an invalid catalog response.');
+                }
 
-            if (categoriesResponse.ok) {
-                const payload = await categoriesResponse.json();
-                setCategories(payload);
+                setProducts(productPayload);
+                setCategories(categoryPayload);
+            } catch (error) {
+                setLoadError(error.message || 'Unable to load the catalog. Please try again.');
             }
 
             setIsLoading(false);
@@ -62,12 +71,16 @@ export default function ShopPage() {
 
             {isLoading ? (
                 <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-8 text-sm text-stone-600">Loading products…</div>
-            ) : (
+            ) : loadError ? (
+                <div role="alert" className="rounded-[1.5rem] border border-red-200 bg-red-50 p-8 text-sm text-red-800">{loadError}</div>
+            ) : filteredProducts.length ? (
                 <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
                     {filteredProducts.map((product) => (
                         <ProductCard key={product.id} product={product} />
                     ))}
                 </div>
+            ) : (
+                <p className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-8 text-sm text-stone-600">No published products are available in this collection.</p>
             )}
         </div>
     );

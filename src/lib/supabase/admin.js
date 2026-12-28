@@ -14,6 +14,20 @@ if (!serviceRoleKey) {
 }
 
 export function createSupabaseAdminClient() {
+  const projectRef = new URL(supabaseUrl).hostname.split('.')[0];
+  const keyParts = serviceRoleKey.split('.');
+  if (keyParts.length === 3) {
+    let claims;
+    try {
+      claims = JSON.parse(Buffer.from(keyParts[1], 'base64url').toString('utf8'));
+    } catch {
+      throw new Error('SUPABASE_SERVICE_ROLE_KEY is not a valid API key.');
+    }
+    if (claims.role !== 'service_role' || (claims.ref && claims.ref !== projectRef)) {
+      throw new Error('SUPABASE_SERVICE_ROLE_KEY must be a service-role key for the configured Supabase project.');
+    }
+  }
+
   return createClient(supabaseUrl, serviceRoleKey, {
     auth: {
       persistSession: false,

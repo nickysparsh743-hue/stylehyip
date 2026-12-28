@@ -106,7 +106,6 @@ export async function uploadSiteSettingsImage(file, kind) {
     }
 
     const { data: publicUrlData } = supabaseBrowser.storage.from(BUCKET_NAME).getPublicUrl(filePath);
-    without
     return {
         path: filePath,
         publicUrl: publicUrlData.publicUrl,

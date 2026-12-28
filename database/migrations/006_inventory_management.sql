@@ -24,7 +24,7 @@ where i.product_id = p.id;
 
 create table if not exists public.inventory_movements (
   id uuid primary key default gen_random_uuid(),
-  product_id uuid not null references public.products(id) on delete restrict,
+  product_id uuid not null references public.products(id) on delete cascade,
   movement_type text not null,
   quantity integer not null,
   previous_stock integer not null,
@@ -45,7 +45,7 @@ create index if not exists idx_inventory_movements_order on public.inventory_mov
 create table if not exists public.inventory_reservations (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
-  product_id uuid not null references public.products(id) on delete restrict,
+  product_id uuid not null references public.products(id) on delete cascade,
   quantity integer not null check (quantity > 0),
   status text not null default 'active' check (status in ('active','released','expired','finalized','cancelled')),
   expires_at timestamptz not null default (now() + interval '30 minutes'),

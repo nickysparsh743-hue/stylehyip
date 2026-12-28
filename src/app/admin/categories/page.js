@@ -11,6 +11,10 @@ const emptyForm = {
     slug: '',
     description: '',
     background_image_url: '',
+    seo_title: '',
+    meta_description: '',
+    focus_keyword: '',
+    og_image_url: '',
 };
 
 export default function AdminCategoriesPage() {
@@ -56,6 +60,10 @@ export default function AdminCategoriesPage() {
             slug: category.slug || '',
             description: category.description || '',
             background_image_url: category.background_image_url || '',
+            seo_title: category.seo_title || '',
+            meta_description: category.meta_description || '',
+            focus_keyword: category.focus_keyword || '',
+            og_image_url: category.og_image_url || '',
         });
         setOldImagePath(category.background_image_url ? getStorageFilePathFromUrl(category.background_image_url) : null);
 
@@ -158,9 +166,18 @@ export default function AdminCategoriesPage() {
                         <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" />
                     </div>
                     <div>
-                        <label className="mb-2 block text-sm font-semibold text-stone-800">Slug</label>
+                        <label className="mb-2 block text-sm font-semibold text-stone-800">SEO slug</label>
                         <input value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} required className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" />
                     </div>
+                    <details className="rounded-2xl border border-stone-200 bg-white p-4 md:col-span-2">
+                        <summary className="cursor-pointer font-semibold text-stone-800">Search and social preview settings</summary>
+                        <div className="mt-4 grid gap-4 md:grid-cols-2">
+                            <input value={form.seo_title} onChange={(event) => setForm({ ...form, seo_title: event.target.value })} maxLength={180} placeholder="SEO title (defaults to category name)" className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
+                            <input value={form.focus_keyword} onChange={(event) => setForm({ ...form, focus_keyword: event.target.value })} maxLength={200} placeholder="Focus keyword" className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
+                            <textarea value={form.meta_description} onChange={(event) => setForm({ ...form, meta_description: event.target.value })} maxLength={320} rows={3} placeholder="Meta description (defaults to category description)" className="w-full rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" />
+                            <input type="url" value={form.og_image_url} onChange={(event) => setForm({ ...form, og_image_url: event.target.value })} placeholder="Open Graph image URL (optional)" className="w-full rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" />
+                        </div>
+                    </details>
                     <div className="md:col-span-2">
                         <label className="mb-2 block text-sm font-semibold text-stone-800">Description</label>
                         <textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} rows={3} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" />
@@ -201,7 +218,7 @@ export default function AdminCategoriesPage() {
 
                 <div className="mt-8 grid gap-4 md:grid-cols-2">
                     {categories.map((category) => (
-                        <div key={category.id} className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-5">
+                        <div id={`category-${category.id}`} key={category.id} className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-5">
                             {category.background_image_url ? (
                                 <ResponsiveImage src={category.background_image_url} alt={category.name} width={1200} height={800} className="mb-4 h-32 w-full rounded-[1.25rem] object-cover" />
                             ) : null}

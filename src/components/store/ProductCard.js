@@ -9,7 +9,7 @@ import { formatCurrency } from '@/lib/store-data';
 
 export default function ProductCard({ product }) {
     const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
-    const productImage = product.image_url || product.image || product.category_image_url || '/placeholder-product.jpg';
+    const productImage = product.image_url || product.image || product.category_image_url || '/placeholder-product.svg';
     const productFallbackImage = product.category_image_url || product.image_url || null;
     const description = product.description || '';
     const shortDescription = description.split(/\s+/).slice(0, 3).join(' ');
@@ -21,7 +21,7 @@ export default function ProductCard({ product }) {
                     <ResponsiveImage
                         src={productImage}
                         fallbackSrc={productFallbackImage}
-                        alt={product.name}
+                        alt={product.image_alt || `${product.name}${product.category_name ? ` — ${product.category_name}` : ''}`}
                         width={800}
                         height={800}
                         loading="lazy"
@@ -64,10 +64,10 @@ export default function ProductCard({ product }) {
                     </div>
                 </div>
 
-                <div className="mt-2 flex items-center gap-1 text-[10px] text-amber-500 sm:mt-4 sm:gap-2 sm:text-sm">
-                    <span className="truncate">{'★'.repeat(product.rating || 5)}</span>
-                    <span className="text-stone-500">({product.reviews || 0})</span>
-                </div>
+                {product.rating && product.reviews ? <div className="mt-2 flex items-center gap-1 text-[10px] text-amber-500 sm:mt-4 sm:gap-2 sm:text-sm" aria-label={`${product.rating.toFixed(1)} out of 5 from ${product.reviews} reviews`}>
+                    <span className="truncate">{'★'.repeat(Math.round(product.rating))}</span>
+                    <span className="text-stone-500">({product.reviews})</span>
+                </div> : null}
 
                 <div className="mt-2 flex min-w-0 flex-col gap-1 sm:mt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                     <p className="truncate text-xs font-semibold text-stone-900 sm:text-lg">{formatCurrency(product.price)}</p>

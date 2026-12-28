@@ -7,7 +7,7 @@ import ResponsiveImage from '@/components/ui/ResponsiveImage';
 
 export default function CategoryCard({ category }) {
     const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
-    const imageSrc = category.background_image_url || category.image || '/placeholder-product.jpg';
+    const imageSrc = category.background_image_url || category.image || '/placeholder-product.svg';
     const description = category.description || '';
     const shortDescription = description.split(/\s+/).slice(0, 3).join(' ');
 
@@ -17,7 +17,7 @@ export default function CategoryCard({ category }) {
                 <Link href={`/categories/${category.slug}`} className="block">
                     <ResponsiveImage
                         src={imageSrc}
-                        alt={category.name}
+                        alt={`${category.name} collection`}
                         width={800}
                         height={600}
                         loading="lazy"

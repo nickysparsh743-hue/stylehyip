@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
+export const metadata = { robots: { index: false, follow: false, noarchive: true } };
+
 async function AdminGate({ children }) {
     const supabase = await createSupabaseServerClient();
     const {

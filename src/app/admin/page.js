@@ -3,13 +3,18 @@ import Link from 'next/link';
 const cards = [
     { title: 'Customers', href: '/admin/users' },
     { title: 'Customer Requests', href: '/admin/customer-requests' },
+    { title: 'Customer Support Enquiries', href: '/admin/support/enquiries' },
+    { title: 'Help Center FAQs', href: '/admin/support/faqs' },
+    { title: 'Support Email Templates', href: '/admin/support/templates' },
     { title: 'Invitations', href: '/admin/invitations' },
     { title: 'Administrators', href: '/admin/administrators' },
     { title: 'Account Activity Logs', href: '/admin/activity' },
     { title: 'Products', href: '/admin/products' },
     { title: 'Categories', href: '/admin/categories' },
     { title: 'Orders', href: '/admin/orders' },
+    { title: 'Manual M-Pesa Review', href: '/admin/manual-payments' },
     { title: 'Settings', href: '/admin/settings' },
+    { title: 'SEO Overview', href: '/admin/seo' },
     { title: 'Inventory', href: '/admin/inventory' },
 ];
 

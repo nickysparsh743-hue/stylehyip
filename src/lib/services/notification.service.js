@@ -28,13 +28,19 @@ export async function createNotification({
 
 export async function notifyAllAdministrators({ title, body, type, referenceId, referenceType, eventKey }) {
     const admin = createSupabaseAdminClient();
-    const { data: administrators, error } = await admin
+    const { data: profiles, error } = await admin
         .from('profiles')
-        .select('id')
-        .eq('role', 'admin');
+        .select('id, role, account_status, is_active, deleted_at');
     if (error) throw error;
 
-    await Promise.all((administrators || []).map((administrator) =>
+    const administrators = (profiles || []).filter((profile) =>
+        profile.role?.trim().toLowerCase() === 'admin'
+        && profile.account_status === 'active'
+        && profile.is_active !== false
+        && !profile.deleted_at
+    );
+
+    await Promise.all(administrators.map((administrator) =>
         createNotification({
             userId: administrator.id,
             title,

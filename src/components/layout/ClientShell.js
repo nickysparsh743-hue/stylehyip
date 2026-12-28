@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CartProvider, useCart } from '@/context/CartContext';
 import { AuthProvider, useAuth } from '@/lib/context/AuthContext';
 import { ToastProvider } from '@/components/ui/ToastProvider';
+import NotificationCenter from '@/components/notifications/NotificationCenter';
 import { siteConfig } from '@/lib/store-data';
 
 function NavBar() {
@@ -21,6 +22,7 @@ function NavBar() {
         { href: '/products', label: 'Products' },
         { href: '/categories', label: 'Categories' },
         { href: '/about', label: 'About Us' },
+        { href: '/contact', label: 'Contact' },
     ];
 
     const isAdmin = !authLoading && role?.trim()?.toLowerCase?.() === 'admin';
@@ -82,6 +84,7 @@ function NavBar() {
                             <span aria-label="Loading account" aria-busy="true" className="h-9 w-20 animate-pulse rounded-full border border-stone-200 bg-stone-100" />
                         ) : user ? (
                             <>
+                                <NotificationCenter />
                                 <Link href="/profile" className="rounded-full border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 hover:text-stone-900">
                                     Profile
                                 </Link>
@@ -104,7 +107,11 @@ function NavBar() {
     );
 }
 
-function Footer() {
+function Footer({ siteSettings }) {
+    const contact = siteSettings?.contact || {};
+    const supportEmail = contact.supportEmail || contact.businessEmail;
+    const whatsapp = String(contact.whatsappNumber || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+    const social = siteSettings?.social || {};
     return (
         <footer className="border-t border-stone-200 bg-stone-950 text-stone-300">
             <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-4 lg:px-8">
@@ -123,17 +130,18 @@ function Footer() {
                 <div>
                     <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Support</h3>
                     <div className="mt-3 space-y-2 text-sm">
-                        <a href="mailto:hello@stepintostyle.co.ke" className="block hover:text-white">Help Center</a>
-                        <a href="/checkout" className="block hover:text-white">Returns</a>
-                        <a href="/contact" className="block hover:text-white">Shipping</a>
+                        <Link href="/contact#help-center" className="block hover:text-white">Help Center</Link>
+                        <Link href="/contact#help-center" className="block hover:text-white">Returns</Link>
+                        <Link href="/contact#shipping-delivery" className="block hover:text-white">Shipping</Link>
+                        {supportEmail ? <a href={`mailto:${supportEmail}`} className="block hover:text-white">Email support</a> : null}
                     </div>
                 </div>
                 <div>
                     <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Connect</h3>
                     <div className="mt-3 space-y-2 text-sm">
-                        <a href="https://wa.me/254700000000" className="block hover:text-white">WhatsApp</a>
-                        <a href="https://instagram.com" className="block hover:text-white">Instagram</a>
-                        <a href="https://facebook.com" className="block hover:text-white">Facebook</a>
+                        {whatsapp ? <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" className="block hover:text-white">WhatsApp</a> : null}
+                        {social.instagram ? <a href={social.instagram} target="_blank" rel="noreferrer" className="block hover:text-white">Instagram</a> : null}
+                        {social.facebook ? <a href={social.facebook} target="_blank" rel="noreferrer" className="block hover:text-white">Facebook</a> : null}
                     </div>
                 </div>
             </div>
@@ -141,7 +149,7 @@ function Footer() {
     );
 }
 
-export default function ClientShell({ children }) {
+export default function ClientShell({ children, siteSettings }) {
     return (
         <ToastProvider>
             <AuthProvider>
@@ -151,7 +159,7 @@ export default function ClientShell({ children }) {
                             <NavBar />
                         </Suspense>
                         <main className="flex-1">{children}</main>
-                        <Footer />
+                        <Footer siteSettings={siteSettings} />
                         <div className="sticky bottom-0 z-20 border-t border-stone-200 bg-white px-3 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] sm:hidden">
                             <div className="flex items-center justify-between">
                                 <Link href="/" className="flex flex-1 flex-col items-center text-xs text-stone-600">🏠<span>Home</span></Link>

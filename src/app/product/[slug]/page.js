@@ -1,39 +1,59 @@
-import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import ShareButton from '@/components/shared/ShareButton';
 import ResponsiveImage from '@/components/ui/ResponsiveImage';
 import AddToCartButton from '@/components/store/AddToCartButton';
+import EcommerceEvent from '@/components/analytics/EcommerceEvent';
 import { formatCurrency } from '@/lib/store-data';
-import { getProducts, getProductBySlug } from '@/lib/services/product.service';
+import { getProductBySlug } from '@/lib/services/product.service';
+import { getPublicSiteSettings } from '@/lib/services/site-settings.service';
+import { absoluteUrl, getSiteOrigin, getProductMetadata, jsonLd, productSeo } from '@/lib/seo';
 
-export async function generateStaticParams() {
-    const products = await getProducts();
-    return products.map((product) => ({ slug: product.slug }));
+export async function generateMetadata({ params }) {
+    const { slug } = await params;
+    return getProductMetadata(slug);
 }
 
 export default async function ProductDetailPage({ params }) {
-    let product;
+    const { slug } = await params;
+    const product = await getProductBySlug(slug);
+    if (!product) notFound();
 
-    try {
-        product = await getProductBySlug(params.slug);
-    } catch {
-        product = null;
-    }
-
-    if (!product) {
-        return (
-            <div className="mx-auto max-w-5xl px-4 py-20 text-center">
-                <h1 className="text-3xl font-semibold text-stone-900">Product not found</h1>
-                <p className="mt-3 text-stone-600">The item you are looking for is not available right now.</p>
-                <Link href="/shop" className="mt-6 inline-flex rounded-full bg-stone-900 px-5 py-3 text-sm font-semibold text-white">
-                    Browse shop
-                </Link>
-            </div>
-        );
-    }
+    const settings = await getPublicSiteSettings();
+    const origin = getSiteOrigin(settings);
+    const productUrl = productSeo(product, settings, origin).url;
+    const schema = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: product.name,
+        description: product.meta_description || product.description || undefined,
+        image: product.image_url ? [absoluteUrl(product.image_url, origin)] : undefined,
+        url: productUrl,
+        category: product.category_name || undefined,
+        offers: {
+            '@type': 'Offer',
+            url: productUrl,
+            priceCurrency: 'KES',
+            price: Number(product.price || 0).toFixed(2),
+            availability: Number(product.stock || 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            itemCondition: 'https://schema.org/NewCondition',
+        },
+        ...(product.rating && product.reviews ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: Number(product.rating.toFixed(2)), reviewCount: product.reviews, bestRating: 5, worstRating: 1 } } : {}),
+    };
+    const breadcrumbSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: origin },
+            { '@type': 'ListItem', position: 2, name: 'Products', item: absoluteUrl('/products', origin) },
+            { '@type': 'ListItem', position: 3, name: product.name, item: productUrl },
+        ],
+    };
 
     return (
         <div className="mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1fr_0.9fr] lg:px-8">
-            <ResponsiveImage src={product.image} alt={product.name} width={1200} height={1400} className="h-[480px] w-full rounded-[2rem] object-cover" />
+            <EcommerceEvent name="view_item" payload={{ currency: 'KES', value: Number(product.price || 0), items: [{ item_id: product.id, item_name: product.name, item_category: product.category_name || product.category, price: Number(product.price || 0) }] }} />
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd([schema, breadcrumbSchema]) }} />
+            <ResponsiveImage src={product.image} alt={product.image_alt} width={1200} height={1400} className="h-[480px] w-full rounded-[2rem] object-cover" />
             <div className="space-y-6">
                 <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">

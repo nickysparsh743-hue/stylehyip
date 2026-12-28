@@ -1,29 +1,20 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireAdmin } from '@/lib/services/customer-admin.service';
 
 export async function GET() {
-    const supabase = await createSupabaseServerClient();
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
+    const auth = await requireAdmin();
+    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-    if (!user) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
-    if (!profile?.role || profile.role?.trim()?.toLowerCase?.() !== 'admin') {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const [{ count: products }, { count: orders }, { count: customers }, { data: revenueData }] = await Promise.all([
-        supabase.from('products').select('*', { count: 'exact', head: true }),
-        supabase.from('orders').select('*', { count: 'exact', head: true }),
-        supabase.from('profiles').select('*', { count: 'exact', head: true }),
-        supabase.from('orders').select('total').gte('status', 'paid'),
+    const [{ count: products, error: productsError }, { count: orders, error: ordersError }, { count: customers, error: customersError }, { data: revenueData, error: revenueError }] = await Promise.all([
+        auth.admin.from('products').select('*', { count: 'exact', head: true }),
+        auth.admin.from('orders').select('*', { count: 'exact', head: true }),
+        auth.admin.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'customer'),
+        auth.admin.from('orders').select('total').eq('payment_status', 'paid'),
     ]);
+    const queryError = productsError || ordersError || customersError || revenueError;
+    if (queryError) return NextResponse.json({ error: queryError.message || 'Unable to load dashboard metrics.' }, { status: 500 });
 
-    const revenue = revenueData?.reduce((sum, item) => sum + (item.total || 0), 0) || 0;
+    const revenue = (revenueData || []).reduce((sum, item) => sum + Number(item.total || 0), 0);
 
     return NextResponse.json({
         products,

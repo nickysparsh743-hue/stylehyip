@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { formatCurrency } from '@/lib/store-data';
 import { useToast } from '@/components/ui/ToastProvider';
+import { trackEcommerceEvent } from '@/lib/analytics';
 
 const normalizeWhatsAppNumber = (value) => value.replace(/[^0-9]/g, '').replace(/^0/, '254');
 
@@ -25,6 +26,17 @@ export default function CheckoutPage() {
     const [action, setAction] = useState('');
     const [error, setError] = useState('');
     const [formData, setFormData] = useState({ name: '', phone: '', address: '', notes: '' });
+    const checkoutTracked = useRef(false);
+
+    useEffect(() => {
+        if (!items.length || checkoutTracked.current) return;
+        checkoutTracked.current = true;
+        trackEcommerceEvent('begin_checkout', {
+            currency: 'KES',
+            value: Number(subtotal || 0),
+            items: items.map((item) => ({ item_id: item.id, item_name: item.name, price: Number(item.price || 0), quantity: Number(item.quantity || 1) })),
+        });
+    }, [items, subtotal]);
 
     const validateCustomerDetails = () => {
         if (!formData.name.trim() || !formData.phone.trim() || !formData.address.trim()) {
