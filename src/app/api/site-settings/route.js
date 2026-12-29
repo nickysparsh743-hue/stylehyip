@@ -1,32 +1,54 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { DEFAULT_SITE_SETTINGS, getPublicSiteSettings, updateSiteSettingsSection } from '@/lib/services/site-settings.service';
+import { sanitizeLegalContent } from '@/lib/security/sanitize-legal-content.mjs';
 
 const urlFields = new Set(['websiteUrl', 'storeLogo', 'favicon', 'ogImage', 'canonicalUrl', 'heroBackgroundImage', 'promotionalBannerImage']);
-const socialFields = new Set(['facebook', 'instagram', 'tiktok', 'twitter', 'youtube', 'linkedin']);
+const socialFields = new Set(['facebook', 'instagram', 'tiktok', 'twitter', 'youtube', 'whatsapp', 'linkedin']);
 
 function validateSettings(section, values) {
     const defaults = DEFAULT_SITE_SETTINGS[section];
     if (!defaults || !values || typeof values !== 'object' || Array.isArray(values)) throw new Error('A valid settings section and object are required.');
     const cleaned = {};
+
     for (const [key, value] of Object.entries(values)) {
         if (!Object.hasOwn(defaults, key)) throw new Error(`Unknown setting: ${key}.`);
         const expected = defaults[key];
+
+        if (section === 'about' && key === 'sections') {
+            if (!Array.isArray(value)) throw new Error('About sections must be an array.');
+            if (value.length > 12) throw new Error('About sections cannot exceed 12 entries.');
+            cleaned.sections = value.map((sectionValue, index) => {
+                if (!sectionValue || typeof sectionValue !== 'object') throw new Error(`About section ${index + 1} is invalid.`);
+                const title = String(sectionValue.title || '').trim().slice(0, 180);
+                const content = String(sectionValue.content || '').trim().slice(0, 10000);
+                const image = String(sectionValue.image || '').trim().slice(0, 2000);
+                const imageAlt = String(sectionValue.imageAlt || '').trim().slice(0, 180);
+                if (!title && !content) throw new Error(`About section ${index + 1} requires a title or content.`);
+                if (image) {
+                    try { const url = new URL(image); if (!['http:', 'https:'].includes(url.protocol)) throw new Error(); }
+                    catch { throw new Error(`About section ${index + 1} image must be a valid HTTP or HTTPS URL.`); }
+                }
+                return { title, content: sanitizeLegalContent(content), image, imageAlt, order: index };
+            });
+            continue;
+        }
+
         if (typeof value !== typeof expected) throw new Error(`${key} has an invalid value type.`);
         if (typeof value === 'string') {
-            const maxLength = key.toLowerCase().includes('description') || key === 'description' ? 1000 : key.toLowerCase().includes('title') ? 180 : 2000;
+            const isLegal = section === 'legal';
+            const maxLength = isLegal ? 100000 : (key.toLowerCase().includes('description') || key === 'description' ? 1000 : key.toLowerCase().includes('title') ? 180 : 2000);
             const text = value.trim();
             if (text.length > maxLength) throw new Error(`${key} exceeds the ${maxLength} character limit.`);
-            if (urlFields.has(key) || (section === 'social' && socialFields.has(key)) || key === 'ogImage') {
+            if (urlFields.has(key) || (section === 'social' && socialFields.has(key)) || key === 'ogImage' || key === 'image') {
                 if (text) {
-                    let url;
-                    try { url = new URL(text); } catch { throw new Error(`${key} must be a valid HTTP or HTTPS URL.`); }
-                    if (!['http:', 'https:'].includes(url.protocol)) throw new Error(`${key} must be a valid HTTP or HTTPS URL.`);
+                    try { const url = new URL(text); if (!['http:', 'https:'].includes(url.protocol)) throw new Error(); }
+                    catch { throw new Error(`${key} must be a valid HTTP or HTTPS URL.`); }
                 }
             }
             if (key === 'analyticsId' && text && !/^G-[A-Z0-9]{4,20}$/i.test(text)) throw new Error('Google Analytics ID must use the G-XXXXXXXXXX format.');
             if (key === 'twitterCard' && !['summary', 'summary_large_image'].includes(text)) throw new Error('Twitter card type is not supported.');
-            cleaned[key] = text;
+            cleaned[key] = isLegal ? sanitizeLegalContent(text) : text;
         } else {
             cleaned[key] = value;
         }

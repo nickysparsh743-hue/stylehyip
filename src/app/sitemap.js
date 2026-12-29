@@ -17,7 +17,7 @@ export default async function sitemap() {
         ['/', 1, 'weekly'], ['/products', 0.9, 'weekly'], ['/categories', 0.8, 'weekly'],
         ['/about', 0.6, 'monthly'], ['/contact', 0.6, 'monthly'],
     ].map(([path, priority, changeFrequency]) => ({ url: absoluteUrl(path, origin), lastModified: now, changeFrequency, priority }));
-    const legalSlugs = { privacyPolicy: 'privacy', termsAndConditions: 'terms', returnPolicy: 'returns', shippingPolicy: 'shipping', cancellationPolicy: 'cancellation' };
+    const legalSlugs = { privacyPolicy: 'privacy', termsAndConditions: 'terms', returnPolicy: 'returns', shippingPolicy: 'shipping', cancellationPolicy: 'cancellation', cookiePolicy: 'cookies' };
     const legalRoutes = Object.entries(legalSlugs)
         .filter(([key]) => typeof settings.legal[key] === 'string' && settings.legal[key].trim())
         .map(([, slug]) => ({

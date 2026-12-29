@@ -194,6 +194,8 @@ export default function PaymentPage() {
             setStatus(data.status === 'initiating' || data.status === 'no_response' ? data.status : 'pending');
             setManualReferenceAllowed(data.manualReferenceAllowed === true);
             setPollingEnabled(true);
+            trackEcommerceEvent('add_payment_info', { currency: 'KES', value: Number(order?.total || 0), payment_type: 'M-Pesa' });
+            void fetch('/api/analytics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventName: 'payment_initiated', sessionId: window.sessionStorage.getItem('banjluxe_analytics_session'), pagePath: window.location.pathname, orderId, paymentMethod: 'mpesa', value: Number(order?.total || 0) }) }).catch(() => { });
             setError('');
         } catch (paymentError) {
             setError(paymentError.message);

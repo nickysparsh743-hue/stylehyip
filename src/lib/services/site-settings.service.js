@@ -1,3 +1,4 @@
+import { revalidatePath } from 'next/cache';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export const DEFAULT_SITE_SETTINGS = {
@@ -22,7 +23,7 @@ export const DEFAULT_SITE_SETTINGS = {
         supportHours: 'Monday - Friday, 8am - 6pm',
     },
     social: {
-        facebook: '', instagram: '', tiktok: '', twitter: '', youtube: '', linkedin: '',
+        facebook: '', instagram: '', tiktok: '', twitter: '', youtube: '', whatsapp: '', linkedin: '',
     },
     homepage: {
         heroHeading: 'Step Into Style, carry with confidence.',
@@ -52,11 +53,24 @@ export const DEFAULT_SITE_SETTINGS = {
         robotsFollow: true,
     },
     legal: {
-        privacyPolicy: '', termsAndConditions: '', returnPolicy: '', shippingPolicy: '', cancellationPolicy: '',
+        privacyPolicy: '', termsAndConditions: '', returnPolicy: '', shippingPolicy: '', cancellationPolicy: '', cookiePolicy: '',
     },
     shipping: {
         locations: '', timelines: '', charges: '', processingTime: '', tracking: '',
         delaysAndAttempts: '', updateAddress: '', unavailableRecipient: '',
+    },
+    about: {
+        published: true,
+        eyebrow: '',
+        title: '',
+        subtitle: '',
+        description: '',
+        mission: '',
+        vision: '',
+        values: '',
+        image: '',
+        imageAlt: '',
+        sections: [],
     },
 };
 
@@ -105,5 +119,10 @@ export async function updateSiteSettingsSection(section, values) {
     if (error) {
         throw new Error(error.message);
     }
+    revalidatePath('/', 'layout');
+    revalidatePath('/about');
+    revalidatePath('/legal/[slug]', 'page');
+    revalidatePath('/legal');
+    revalidatePath('/sitemap.xml');
     return mergeSettings(data.settings);
 }

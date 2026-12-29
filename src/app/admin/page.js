@@ -12,6 +12,7 @@ const cards = [
     { title: 'Products', href: '/admin/products' },
     { title: 'Categories', href: '/admin/categories' },
     { title: 'Orders', href: '/admin/orders' },
+    { title: 'Analytics & Reports', href: '/admin/analytics' },
     { title: 'Manual M-Pesa Review', href: '/admin/manual-payments' },
     { title: 'Settings', href: '/admin/settings' },
     { title: 'SEO Overview', href: '/admin/seo' },

@@ -1,0 +1,3 @@
+export default function LoadingAbout() {
+    return <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8" aria-busy="true"><div className="grid gap-8 lg:grid-cols-2"><div className="space-y-4"><div className="h-4 w-32 animate-pulse rounded bg-stone-200" /><div className="h-12 w-full animate-pulse rounded bg-stone-200" /><div className="h-24 w-full animate-pulse rounded-2xl bg-stone-100" /></div><div className="h-72 animate-pulse rounded-[2rem] bg-stone-100" /></div></div>;
+}

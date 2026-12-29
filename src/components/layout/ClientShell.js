@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CartProvider, useCart } from '@/context/CartContext';
 import { AuthProvider, useAuth } from '@/lib/context/AuthContext';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
 import { siteConfig } from '@/lib/store-data';
+import { trackAnalyticsEvent } from '@/lib/analytics';
+import { FaFacebookF, FaInstagram, FaTiktok, FaXTwitter, FaYoutube, FaWhatsapp, FaLinkedinIn } from 'react-icons/fa6';
 
 function NavBar() {
     const pathname = usePathname();
@@ -28,6 +30,10 @@ function NavBar() {
     const isAdmin = !authLoading && role?.trim()?.toLowerCase?.() === 'admin';
     const visibleLinks = isAdmin ? [...links, { href: '/admin', label: 'Admin' }] : links;
     const unauthorized = searchParams.get('unauthorized') === '1';
+
+    useEffect(() => {
+        trackAnalyticsEvent('page_view', { pagePath: pathname });
+    }, [pathname]);
 
     return (
         <>
@@ -108,42 +114,84 @@ function NavBar() {
 }
 
 function Footer({ siteSettings }) {
+    const general = siteSettings?.general || {};
     const contact = siteSettings?.contact || {};
-    const supportEmail = contact.supportEmail || contact.businessEmail;
-    const whatsapp = String(contact.whatsappNumber || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '').replace(/\D/g, '');
     const social = siteSettings?.social || {};
+    const legal = siteSettings?.legal || {};
+    const supportEmail = contact.supportEmail || contact.businessEmail;
+    const whatsapp = String(social.whatsapp || '').trim() || (String(contact.whatsappNumber || '').replace(/\D/g, '') ? `https://wa.me/${String(contact.whatsappNumber).replace(/\D/g, '')}` : '');
+    const socialLinks = [
+        { key: 'facebook', label: 'Facebook', url: social.facebook, icon: FaFacebookF },
+        { key: 'instagram', label: 'Instagram', url: social.instagram, icon: FaInstagram },
+        { key: 'tiktok', label: 'TikTok', url: social.tiktok, icon: FaTiktok },
+        { key: 'twitter', label: 'X', url: social.twitter, icon: FaXTwitter },
+        { key: 'youtube', label: 'YouTube', url: social.youtube, icon: FaYoutube },
+        { key: 'whatsapp', label: 'WhatsApp', url: whatsapp, icon: FaWhatsapp },
+        { key: 'linkedin', label: 'LinkedIn', url: social.linkedin, icon: FaLinkedinIn },
+    ].filter(({ url }) => {
+        if (typeof url !== 'string' || !url.trim()) return false;
+        try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
+    });
+    const legalLinks = [
+        { key: 'privacyPolicy', slug: 'privacy', label: 'Privacy Policy' },
+        { key: 'termsAndConditions', slug: 'terms', label: 'Terms and Conditions' },
+        { key: 'returnPolicy', slug: 'returns', label: 'Returns & Refunds' },
+        { key: 'shippingPolicy', slug: 'shipping', label: 'Shipping & Delivery' },
+        { key: 'cancellationPolicy', slug: 'cancellation', label: 'Cancellation Policy' },
+        { key: 'cookiePolicy', slug: 'cookies', label: 'Cookie Policy' },
+    ].filter(({ key }) => String(legal[key] || '').trim());
+
     return (
         <footer className="border-t border-stone-200 bg-stone-950 text-stone-300">
-            <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-4 lg:px-8">
+            <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-5 lg:px-8">
                 <div>
-                    <p className="text-lg font-semibold text-white">{siteConfig.name}</p>
-                    <p className="mt-2 max-w-xl text-sm text-stone-400">{siteConfig.tagline}</p>
+                    <p className="text-lg font-semibold text-white">{general.storeName || siteConfig.name}</p>
+                    <p className="mt-2 max-w-sm text-sm leading-6 text-stone-400">{general.tagline || general.description || siteConfig.tagline}</p>
                 </div>
                 <div>
-                    <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Quick Links</h3>
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Quick navigation</h3>
                     <div className="mt-3 space-y-2 text-sm">
+                        <Link href="/" className="block hover:text-white">Home</Link>
                         <Link href="/products" className="block hover:text-white">Shop</Link>
+                        <Link href="/categories" className="block hover:text-white">Categories</Link>
                         <Link href="/about" className="block hover:text-white">About</Link>
-                        <Link href="/contact" className="block hover:text-white">Contact</Link>
                     </div>
                 </div>
                 <div>
-                    <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Support</h3>
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Customer support</h3>
                     <div className="mt-3 space-y-2 text-sm">
-                        <Link href="/contact#help-center" className="block hover:text-white">Help Center</Link>
-                        <Link href="/contact#help-center" className="block hover:text-white">Returns</Link>
-                        <Link href="/contact#shipping-delivery" className="block hover:text-white">Shipping</Link>
-                        {supportEmail ? <a href={`mailto:${supportEmail}`} className="block hover:text-white">Email support</a> : null}
+                        <Link href="/contact" className="block hover:text-white">Help centre</Link>
+                        <Link href="/faqs" className="block hover:text-white">FAQs</Link>
+                        {supportEmail ? <a href={`mailto:${supportEmail}`} className="block break-all hover:text-white">Email support</a> : null}
+                        {contact.businessPhone ? <a href={`tel:${String(contact.businessPhone).replace(/[^+0-9]/g, '')}`} className="block hover:text-white">Call support</a> : null}
                     </div>
                 </div>
                 <div>
-                    <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Connect</h3>
-                    <div className="mt-3 space-y-2 text-sm">
-                        {whatsapp ? <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" className="block hover:text-white">WhatsApp</a> : null}
-                        {social.instagram ? <a href={social.instagram} target="_blank" rel="noreferrer" className="block hover:text-white">Instagram</a> : null}
-                        {social.facebook ? <a href={social.facebook} target="_blank" rel="noreferrer" className="block hover:text-white">Facebook</a> : null}
-                    </div>
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Social</h3>
+                    {socialLinks.length ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            {socialLinks.map(({ key, label, url, icon: Icon }) => (
+                                <a key={key} href={url} target="_blank" rel="noopener noreferrer" aria-label={label} title={label} className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-stone-700 text-stone-300 transition hover:border-amber-400 hover:text-amber-300">
+                                    <Icon aria-hidden="true" />
+                                </a>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="mt-3 text-sm text-stone-500">No social links configured.</p>
+                    )}
                 </div>
+                {legalLinks.length ? (
+                    <div>
+                        <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-white">Legal</h3>
+                        <div className="mt-3 space-y-2 text-sm">
+                            {legalLinks.map(({ slug, label }) => (
+                                <Link key={slug} href={`/legal/${slug}`} className="block hover:text-white">
+                                    {label}
+                                </Link>
+                            ))}
+                        </div>
+                    </div>
+                ) : null}
             </div>
         </footer>
     );
