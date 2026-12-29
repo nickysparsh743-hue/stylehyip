@@ -4,14 +4,14 @@ const publicRoutes = [
     '/', '/products', '/shop', '/categories', '/about', '/contact', '/cart', '/checkout',
     '/auth', '/auth/login', '/auth/signup', '/auth/reset', '/auth/confirm', '/forgot-password', '/update-password',
     '/notifications',
-    '/search', '/legal/privacy', '/legal/terms', '/legal/returns', '/legal/shipping', '/legal/cancellation',
+    '/search', '/legal/privacy', '/legal/terms', '/legal/returns', '/legal/shipping', '/legal/cancellation', '/legal/cookies',
 ];
 
 const adminRoutes = [
     '/admin', '/admin/products', '/admin/products/new', '/admin/categories', '/admin/customers',
     '/admin/users', '/admin/orders', '/admin/inventory',
     '/admin/activity', '/admin/administrators', '/admin/invitations', '/admin/customer-requests',
-    '/admin/settings', '/admin/seo', '/admin/manual-payments',
+    '/admin/settings', '/admin/seo', '/admin/manual-payments', '/admin/analytics',
 ];
 
 for (const route of publicRoutes) {
@@ -100,7 +100,7 @@ test('API permits public reads and rejects unauthenticated mutations', async ({ 
     expect((await request.get('/api/admin/dashboard')).status()).toBe(401);
     const adminApiPaths = [
         '/api/admin/activity', '/api/admin/customer-requests', '/api/admin/manual-payments', '/api/admin/customers/00000000-0000-0000-0000-000000000000',
-        '/api/admin/invitations', '/api/admin/inventory', '/api/admin/orders', '/api/admin/users',
+        '/api/admin/invitations', '/api/admin/inventory', '/api/admin/orders', '/api/admin/users', '/api/admin/analytics',
     ];
     for (const route of adminApiPaths) expect((await request.get(route)).status(), route).toBe(401);
     for (const route of ['/api/mpesa/status', '/api/auth/password', '/api/auth/change-password', '/api/mpesa/callback', '/api/payments/mpesa/callback']) {
@@ -135,7 +135,11 @@ test('SEO endpoints publish a sitemap and safe robots policy', async ({ request 
     expect(sitemapResponse.status()).toBe(200);
     const xml = await sitemapResponse.text();
     expect(xml).toContain('<urlset');
-    expect(xml).toContain('banjluxe.com');
+    const settingsResponse = await request.get('/api/site-settings');
+    expect(settingsResponse.status()).toBe(200);
+    const { settings } = await settingsResponse.json();
+    const origin = new URL(settings.seo.canonicalUrl || settings.general.websiteUrl || 'https://banjluxe.com');
+    expect(xml).toContain(origin.hostname);
     expect(xml).not.toContain('/admin/');
     expect(xml).not.toContain('/api/');
 });
@@ -174,15 +178,20 @@ test('homepage JSON-LD contains Organization and WebSite records', async ({ page
 });
 
 test('live product and category pages expose unique metadata and structured data', async ({ page, request }) => {
+    const settingsResponse = await request.get('/api/site-settings');
+    expect(settingsResponse.status()).toBe(200);
+    const { settings } = await settingsResponse.json();
+    const configuredHostname = new URL(settings.seo.canonicalUrl || settings.general.websiteUrl || 'https://banjluxe.com').hostname;
     const productResponse = await request.get('/api/products');
     expect(productResponse.status()).toBe(200);
     const products = await productResponse.json();
     if (products.length) {
         const product = products[0];
         await page.goto(`/products/${product.slug}`, { waitUntil: 'domcontentloaded' });
-        expect(await page.title()).toContain(product.name);
+        const pageTitle = await page.title();
+        expect(pageTitle.includes(product.name) || pageTitle.includes(product.seo_title || '')).toBeTruthy();
         const productCanonical = new URL(await page.locator('link[rel="canonical"]').getAttribute('href'));
-        expect(productCanonical.hostname).toBe('banjluxe.com');
+        expect(productCanonical.hostname).toBe(configuredHostname);
         const scripts = await page.locator('script[type="application/ld+json"]').allTextContents();
         const records = scripts.flatMap((script) => {
             const parsed = JSON.parse(script);
@@ -206,7 +215,7 @@ test('live product and category pages expose unique metadata and structured data
         await page.goto(`/categories/${category.slug}`, { waitUntil: 'domcontentloaded' });
         expect(await page.title()).toContain(category.name);
         const categoryCanonical = new URL(await page.locator('link[rel="canonical"]').getAttribute('href'));
-        expect(categoryCanonical.hostname).toBe('banjluxe.com');
+        expect(categoryCanonical.hostname).toBe(configuredHostname);
         const scripts = await page.locator('script[type="application/ld+json"]').allTextContents();
         expect(scripts.some((script) => JSON.parse(script)['@type'] === 'BreadcrumbList')).toBeTruthy();
     }

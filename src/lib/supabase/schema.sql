@@ -143,12 +143,28 @@ create table if not exists public.site_settings (
   updated_at timestamptz default now()
 );
 
+create table if not exists public.analytics_events (
+  id uuid primary key default gen_random_uuid(),
+  event_name text not null,
+  session_id text,
+  page_path text,
+  product_id uuid references public.products(id) on delete set null,
+  order_id uuid references public.orders(id) on delete set null,
+  category_id uuid references public.categories(id) on delete set null,
+  payment_method text,
+  value integer,
+  quantity integer,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists idx_products_category_id on public.products (category_id);
 create index if not exists idx_products_featured on public.products (is_featured);
 create index if not exists idx_orders_user_id on public.orders (user_id);
 create index if not exists idx_order_items_order_id on public.order_items (order_id);
 create index if not exists idx_payments_order_id on public.payments (order_id);
 create index if not exists idx_reviews_product_id on public.reviews (product_id);
+create index if not exists idx_analytics_events_created_name on public.analytics_events(created_at desc,event_name);
 
 alter table public.profiles enable row level security;
 alter table public.categories enable row level security;
@@ -162,6 +178,7 @@ alter table public.inventory enable row level security;
 alter table public.notifications enable row level security;
 alter table public.customers enable row level security;
 alter table public.site_settings enable row level security;
+alter table public.analytics_events enable row level security;
 
 create or replace function public.is_active_admin()
 returns boolean

@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { trackEcommerceEvent } from '@/lib/analytics';
 
 const CartContext = createContext(null);
 
@@ -67,7 +68,11 @@ export function CartProvider({ children }) {
     };
 
     const removeFromCart = (productId) => {
-        setItems((currentItems) => currentItems.filter((item) => item.id !== productId));
+        setItems((currentItems) => {
+            const removed = currentItems.find((item) => item.id === productId);
+            if (removed) trackEcommerceEvent('remove_from_cart', { currency: 'KES', value: Number(removed.price || 0) * Number(removed.quantity || 1), items: [{ item_id: removed.id, item_name: removed.name, quantity: Number(removed.quantity || 1), price: Number(removed.price || 0) }] });
+            return currentItems.filter((item) => item.id !== productId);
+        });
     };
 
     const clearCart = () => setItems([]);
