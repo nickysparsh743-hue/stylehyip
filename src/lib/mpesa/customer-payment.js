@@ -1,9 +1,17 @@
 export const CUSTOMER_PAYMENT_POLL_LIMIT_MS = 2 * 60 * 1000;
 
 const PAYMENT_MESSAGES = {
-    waiting: {
-        title: 'Complete Your Payment',
-        message: 'Your M-Pesa payment request has been sent to your phone. Enter your M-Pesa PIN to complete the payment.',
+    initiating: {
+        title: 'Preparing Your Payment',
+        message: 'Preparing your M-Pesa payment request…',
+    },
+    request_sent: {
+        title: 'Request Sent',
+        message: 'Check your phone for the M-Pesa payment prompt.',
+    },
+    awaiting_pin: {
+        title: 'Awaiting PIN',
+        message: 'Enter your M-Pesa PIN to authorize the payment.',
     },
     processing: {
         title: 'Payment Processing',
@@ -21,13 +29,43 @@ const PAYMENT_MESSAGES = {
         title: 'Payment Confirmation Pending',
         message: "We haven't received payment confirmation yet. If you completed the payment, you can verify it using your M-Pesa transaction reference.",
     },
+    delayed_confirmation: {
+        title: 'Delayed Confirmation',
+        message: 'Payment confirmation is taking longer than usual. Please be patient or contact support if the issue persists.',
+    },
+    failure: {
+        title: 'Payment Failed',
+        message: 'Unfortunately, your payment could not be processed. Please try again or use a different payment method.',
+    },
+    verifying: {
+        title: 'Verifying Your Payment',
+        message: 'We’re confirming your payment securely with Safaricom.',
+    },
+    delayed: {
+        title: 'Confirmation Delayed',
+        message: 'Confirmation is taking longer than expected. We’re still checking securely.',
+    },
+    failed: {
+        title: 'Payment Failed',
+        message: 'The payment could not be completed. You can try again or contact support.',
+    },
+    waiting: {
+        title: 'Complete Your Payment',
+        message: 'Your M-Pesa payment request has been sent to your phone. Enter your M-Pesa PIN to complete the payment.',
+    },
 };
 
 export function getCustomerPaymentMessage(status) {
-    if (['initiating', 'pending'].includes(status)) return PAYMENT_MESSAGES.waiting;
+    if (status === 'initiating') return PAYMENT_MESSAGES.initiating;
+    if (status === 'pending') return PAYMENT_MESSAGES.waiting;
+    if (status === 'awaiting_pin') return PAYMENT_MESSAGES.awaiting_pin;
     if (status === 'processing') return PAYMENT_MESSAGES.processing;
+    if (status === 'verifying') return PAYMENT_MESSAGES.verifying;
+    if (status === 'confirmation_pending') return PAYMENT_MESSAGES.pending;
     if (status === 'successful' || status === 'paid' || status === 'success') return PAYMENT_MESSAGES.successful;
     if (status === 'cancelled') return PAYMENT_MESSAGES.cancelled;
+    if (status === 'failed' || status === 'timeout') return PAYMENT_MESSAGES.failed;
+    if (status === 'no_response') return PAYMENT_MESSAGES.pending;
     return PAYMENT_MESSAGES.pending;
 }
 

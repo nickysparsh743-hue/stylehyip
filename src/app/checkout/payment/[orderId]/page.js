@@ -207,6 +207,10 @@ export default function PaymentPage() {
         }
     };
 
+    const maskedPayerPhone = payerPhone && payerPhone.length >= 6
+        ? `${payerPhone.slice(0, 3)}****${payerPhone.slice(-3)}`
+        : payerPhone;
+
     if (!order && !error) {
         return <div className="mx-auto max-w-5xl px-4 py-20 text-stone-600">Loading payment details…</div>;
     }
@@ -263,22 +267,22 @@ export default function PaymentPage() {
 
                     {status === 'initiating' ? (
                         <div role="status" className="mt-8 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm text-sky-800">
-                            <p className="font-semibold">{getCustomerPaymentMessage('waiting').title}</p>
-                            <p className="mt-2">{getCustomerPaymentMessage('waiting').message}</p>
+                            <div className="flex items-center gap-3"><span className="h-5 w-5 animate-spin rounded-full border-2 border-sky-300 border-t-sky-700" aria-hidden="true" /><p className="font-semibold">{getCustomerPaymentMessage('initiating').title}</p></div>
+                            <p className="mt-2">{getCustomerPaymentMessage('initiating').message}</p>
                         </div>
                     ) : null}
 
                     {status === 'pending' ? (
-                        <div className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
-                            <p className="font-semibold">{isChecking ? getCustomerPaymentMessage('processing').title : getCustomerPaymentMessage('waiting').title}</p>
-                            <p className="mt-2">{isChecking ? getCustomerPaymentMessage('processing').message : getCustomerPaymentMessage('waiting').message}</p>
+                        <div role="status" className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
+                            <div className="flex items-center gap-3"><span className="h-5 w-5 animate-spin rounded-full border-2 border-amber-300 border-t-amber-700" aria-hidden="true" /><p className="font-semibold">{isChecking ? getCustomerPaymentMessage('processing').title : getCustomerPaymentMessage('awaiting_pin').title}</p></div>
+                            <p className="mt-2">{isChecking ? getCustomerPaymentMessage('processing').message : getCustomerPaymentMessage('awaiting_pin').message}</p>
                         </div>
                     ) : null}
 
                     {status === 'no_response' ? (
                         <div role="status" className="mt-8 rounded-2xl border border-orange-200 bg-orange-50 p-5 text-sm text-orange-800">
-                            <p className="font-semibold">{getCustomerPaymentMessage('pending').title}</p>
-                            <p className="mt-2">{getCustomerPaymentMessage('pending').message}</p>
+                            <p className="font-semibold">{getCustomerPaymentMessage('no_response').title}</p>
+                            <p className="mt-2">{getCustomerPaymentMessage('no_response').message}</p>
                         </div>
                     ) : null}
 
@@ -292,15 +296,15 @@ export default function PaymentPage() {
 
                     {status === 'confirmation_pending' ? (
                         <div role="status" className="mt-8 rounded-2xl border border-orange-200 bg-orange-50 p-5 text-sm text-orange-800">
-                            <p className="font-semibold">{getCustomerPaymentMessage('pending').title}</p>
-                            <p className="mt-2">{getCustomerPaymentMessage('pending').message}</p>
+                            <p className="font-semibold">{getCustomerPaymentMessage('confirmation_pending').title}</p>
+                            <p className="mt-2">{getCustomerPaymentMessage('confirmation_pending').message}</p>
                         </div>
                     ) : null}
 
                     {['failed', 'cancelled', 'timeout'].includes(status) ? (
                         <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-                            <p className="font-semibold">{status === 'cancelled' ? getCustomerPaymentMessage('cancelled').title : getCustomerPaymentMessage('pending').title}</p>
-                            <p className="mt-2">{status === 'cancelled' ? getCustomerPaymentMessage('cancelled').message : getCustomerPaymentMessage('pending').message}</p>
+                            <p className="font-semibold">{status === 'cancelled' ? getCustomerPaymentMessage('cancelled').title : getCustomerPaymentMessage(status).title}</p>
+                            <p className="mt-2">{status === 'cancelled' ? getCustomerPaymentMessage('cancelled').message : getCustomerPaymentMessage(status).message}</p>
                         </div>
                     ) : null}
 

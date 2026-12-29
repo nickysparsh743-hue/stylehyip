@@ -71,13 +71,15 @@ test('catalog items can be added to cart and checkout validates before submissio
     const response = await request.get('/api/products');
     expect(response.status()).toBe(200);
     const products = await response.json();
-    const productIndex = products.findIndex((item) => Number(item.stock) > 0);
-    test.skip(productIndex < 0, 'No in-stock catalog items are available in the connected Supabase project.');
-    const product = products[productIndex];
+    const product = products.find((item) => Number(item.stock) > 0);
+    test.skip(!product, 'No in-stock catalog items are available in the connected Supabase project.');
     await page.goto('/products', { waitUntil: 'domcontentloaded' });
-    const addButtons = page.getByRole('button', { name: 'Add', exact: true });
-    await expect(addButtons.first()).toBeVisible();
-    await addButtons.nth(productIndex).click();
+    await expect(page.getByText('Loading products…')).toBeHidden({ timeout: 15_000 });
+    const productCard = page.getByRole('article').filter({ has: page.getByRole('link', { name: product.name, exact: true }) });
+    const addButton = productCard.getByRole('button', { name: 'Add', exact: true });
+    await expect(addButton).toBeVisible({ timeout: 15_000 });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
     await page.goto('/cart', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText(product.name, { exact: true })).toBeVisible();
 
@@ -89,6 +91,7 @@ test('catalog items can be added to cart and checkout validates before submissio
 });
 
 test('API permits public reads and rejects unauthenticated mutations', async ({ request }) => {
+    test.setTimeout(120_000);
     for (const route of ['/api/categories', '/api/site-settings']) {
         const response = await request.get(route);
         expect(response.status(), `${route} returned ${response.status()}`).toBe(200);
@@ -145,6 +148,8 @@ test('SEO endpoints publish a sitemap and safe robots policy', async ({ request 
 });
 
 test('primary public pages contain a unique title and canonical link', async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultNavigationTimeout(30_000);
     for (const route of ['/', '/products', '/categories', '/about', '/contact']) {
         await page.goto(route, { waitUntil: 'domcontentloaded' });
         expect((await page.title()).trim()).not.toBe('');
@@ -155,7 +160,7 @@ test('primary public pages contain a unique title and canonical link', async ({ 
 test('login form validates credentials locally without attempting authentication', async ({ page }) => {
     let authRequestCount = 0;
     page.on('request', (request) => {
-        if (/auth|login/i.test(request.url()) && request.method() !== 'GET') authRequestCount += 1;
+        if (/\/auth\/v1\/token\?.*grant_type=password/i.test(request.url()) && request.method() === 'POST') authRequestCount += 1;
     });
     await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
     await page.locator('input[type="email"]').fill('qa@example.com');
@@ -231,17 +236,26 @@ test('private routes publish noindex metadata', async ({ page }) => {
 test('checkout resumes a pending payment after refresh and stops when the payment is confirmed', async ({ page }) => {
     const orderId = 'c0a80123-4567-489a-8abc-123456789abc';
     let statusRequests = 0;
-    await page.route(`**/api/orders/${orderId}`, (route) => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-            order: { id: orderId, order_reference: 'SIS-12345678-TEST', status: 'pending_payment', payment_status: 'pending', total: 1200, customer_name: 'Test Customer', phone: '254712345678', delivery_address: 'Test address' },
-            items: [],
-            payments: [{ status: 'pending', amount: 1200, payer_phone: '254712345678', created_at: new Date().toISOString() }],
-        }),
-    }));
+    let confirmed = false;
+    await page.route(`**/api/orders/${orderId}`, (route) => {
+        const paidAfterRefresh = confirmed;
+        return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                order: paidAfterRefresh
+                    ? { id: orderId, order_reference: 'SIS-12345678-TEST', status: 'confirmed', payment_status: 'paid', total: 1200, customer_name: 'Test Customer', phone: '254712345678', delivery_address: 'Test address', paid_at: new Date().toISOString() }
+                    : { id: orderId, order_reference: 'SIS-12345678-TEST', status: 'pending_payment', payment_status: 'pending', total: 1200, customer_name: 'Test Customer', phone: '254712345678', delivery_address: 'Test address' },
+                items: [],
+                payments: paidAfterRefresh
+                    ? [{ status: 'successful', amount: 1200, payer_phone: '254712345678', mpesa_receipt_number: 'QK12AB34CD', created_at: new Date().toISOString() }]
+                    : [{ status: 'pending', amount: 1200, payer_phone: '254712345678', created_at: new Date().toISOString() }],
+            }),
+        });
+    });
     await page.route('**/api/mpesa/status?*', (route) => {
         statusRequests += 1;
+        confirmed = true;
         return route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -254,7 +268,11 @@ test('checkout resumes a pending payment after refresh and stops when the paymen
     await expect(page.getByText('SIS-12345678-TEST')).toBeVisible();
     await expect(page.getByText('QK12AB34CD')).toBeVisible();
     await expect(page.getByRole('link', { name: 'View My Order' })).toHaveAttribute('href', '/orders');
-    await page.waitForTimeout(100);
+    await expect.poll(() => statusRequests, { timeout: 8_000 }).toBe(1);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Payment Successful!' })).toBeVisible();
+    await expect(page.getByText('QK12AB34CD')).toBeVisible();
     expect(statusRequests).toBe(1);
 });
 

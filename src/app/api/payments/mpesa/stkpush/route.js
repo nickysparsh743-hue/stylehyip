@@ -4,6 +4,7 @@ import { getAccessibleOrder } from '@/lib/orders/access';
 import { normalizeKenyanPhoneNumber } from '@/lib/mpesa/phone';
 import { MpesaResponseError } from '@/lib/mpesa/contract';
 import { initiateMpesaStkPush } from '@/lib/mpesa/stkpush';
+import { getMpesaConfig } from '@/lib/mpesa/config';
 
 export async function POST(request) {
     try {
@@ -48,6 +49,15 @@ export async function POST(request) {
         }
 
         try {
+            const mpesaConfig = getMpesaConfig();
+            console.info('[mpesa.stk.initiating]', JSON.stringify({
+                timestamp: new Date().toISOString(),
+                orderId: order.id,
+                callbackUrl: mpesaConfig.callbackUrl,
+                environment: mpesaConfig.env,
+                paymentId: attempt.paymentId,
+            }));
+
             const result = await initiateMpesaStkPush({
                 orderId: order.id,
                 amount,
@@ -63,6 +73,14 @@ export async function POST(request) {
             });
             if (recordError) throw recordError;
             if (!recorded) throw new Error('Safaricom accepted the request, but the payment attempt could not be safely recorded. Contact support before retrying.');
+
+            console.info('[mpesa.stk.accepted]', JSON.stringify({
+                timestamp: new Date().toISOString(),
+                orderId: order.id,
+                paymentId: attempt.paymentId,
+                checkoutRequestId: result.checkoutRequestId,
+                merchantRequestId: result.merchantRequestId,
+            }));
 
             return NextResponse.json({
                 success: true,

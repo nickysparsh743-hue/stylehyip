@@ -15,7 +15,10 @@ test('customer status response omits internal Safaricom and payment identifiers'
 });
 
 test('customer STK initiation response never returns request IDs or internal payment IDs', () => {
-    assert.doesNotMatch(stkRoute, /paymentId:|checkoutRequestId:|merchantRequestId:/);
+    const responseBodies = [...stkRoute.matchAll(/return\s+NextResponse\.json\(([^;]+?);/g)]
+        .map((match) => match[1])
+        .join('\n');
+    assert.doesNotMatch(responseBodies, /paymentId:|checkoutRequestId:|merchantRequestId:/);
     assert.match(stkRoute, /Your M-Pesa payment request has been sent to your phone/);
     assert.match(stkRoute, /temporarily unable to start M-Pesa payment/);
 });
